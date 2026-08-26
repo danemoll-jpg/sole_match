@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- maximum-scale=1.0, user-scalable=no: dragging a shoe never needs native pinch-zoom,
+         and leaving it enabled means a two-finger touch mid-drag can trigger the browser's own
+         page zoom instead of the intended drag — same fix as the author's other games. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <title>Sole Match</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <div id="stage">
+
+        <div id="topbar">
+          <div class="stat">🏆 <span id="scoreVal">0</span></div>
+          <div id="hearts"></div>
+          <div class="stat" id="relaxLabel" style="display:none;">🌿 Relaxed</div>
+          <button id="pauseBtn" aria-label="Pause">⏸</button>
+        </div>
+        <div id="criteriaBar"></div>
+
+        <div id="gameArea">
+          <div id="chute"></div>
+          <div id="comboWrap">🔥 Combo x<span id="comboVal">0</span></div>
+        </div>
+
+        <div id="crateRow"></div>
+
+        <!-- START SCREEN -->
+        <div class="screen" id="startScreen">
+          <div class="signboard">
+            <h1 class="title">Sole Match 👟</h1>
+            <p class="subtitle">catch each shoe and park it in a box — drop its match on top to ship the pair before the box fills up wrong</p>
+
+            <div class="section-label">Match by (pick at least one)</div>
+            <div class="chip-row" id="critRow">
+              <button class="chip-btn selected" data-crit="color">🎨 Color</button>
+              <button class="chip-btn" data-crit="style">👟 Style</button>
+              <button class="chip-btn" data-crit="size">📏 Size</button>
+            </div>
+
+            <div class="section-label">Difficulty</div>
+            <div class="diff-grid" id="diffGrid">
+              <button class="diff-btn" data-diff="easy">Easy<small>slow &amp; forgiving</small></button>
+              <button class="diff-btn selected" data-diff="normal">Normal<small>steady pace</small></button>
+              <button class="diff-btn" data-diff="hard">Hard<small>fast &amp; strict</small></button>
+              <button class="diff-btn" data-diff="relax">Relax<small>no lives, no rush</small></button>
+            </div>
+
+            <div id="warnMsg"></div>
+            <button class="big-btn" id="startBtn">Start Sorting</button>
+          </div>
+        </div>
+
+        <!-- PAUSE SCREEN -->
+        <div class="screen hidden" id="pauseOverlay">
+          <div class="signboard">
+            <h1 class="title" style="font-size:22px;">Paused</h1>
+            <button class="big-btn" id="resumeBtn" style="margin-top:10px;">Resume</button>
+            <br>
+            <button class="ghost-btn" id="restartFromPauseBtn">Restart</button>
+          </div>
+        </div>
+
+        <!-- GAME OVER SCREEN -->
+        <div class="screen hidden" id="overScreen">
+          <div class="signboard">
+            <h1 class="title" style="font-size:24px;">Shop's Closed!</h1>
+            <p class="subtitle" id="overSummary">Score: 0</p>
+            <p class="subtitle" id="overBest"></p>
+            <button class="big-btn" id="retryBtn">Play Again</button>
+            <br>
+            <button class="ghost-btn" id="changeDiffBtn">Change Setup</button>
+          </div>
+        </div>
+
+      </div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
