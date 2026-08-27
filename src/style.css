@@ -35,6 +35,13 @@ h1, h2 {
 
 button { font-family: inherit; cursor: pointer; }
 
+/* #app is just a mount-point wrapper (matches the other games' convention) and must not
+   become a sized flex item itself — that would make its width shrink-wrap to its content's
+   intrinsic size, which ignores #stage's own width:100% and collapses the whole layout down
+   to a single word-wrapped column. display:contents takes it out of layout entirely so
+   #stage lays out as if it were body's direct flex child. */
+#app { display: contents; }
+
 #stage {
   position: relative;
   width: 100%;
