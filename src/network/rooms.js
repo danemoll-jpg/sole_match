@@ -111,6 +111,21 @@ export async function startRace(code, diff, crit, startingLives, seed) {
   });
 }
 
+/** Sends the room back to "lobby" without touching the seats — a rematch, not a new room.
+ * Either player can call this (not host-only, unlike startRace) once the previous race's
+ * result is known; both browsers' subscribeToRoom listeners pick up the phase change and
+ * return to the lobby screen together, so the pairing survives a "play again" the same way it
+ * survives changing the difficulty/match-by setup — nothing here ends the connection, only
+ * leaving the room (see leaveRace in main.js, which never writes to the room at all) does. */
+export async function resetToLobby(code) {
+  await runTransaction(db, async function (tx) {
+    var ref = roomRef(code);
+    var snap = await tx.get(ref);
+    if (!snap.exists()) return;
+    tx.update(ref, { phase: "lobby" });
+  });
+}
+
 /** Subscribes to realtime updates for a room. callback(roomData | null) fires immediately with
  * whatever's cached/known, then again on every change. Returns an unsubscribe function. */
 export function subscribeToRoom(code, callback) {

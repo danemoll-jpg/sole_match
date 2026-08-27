@@ -31,6 +31,7 @@
         </div>
 
         <div id="gameArea">
+          <div id="bgShoes"></div>
           <div id="chute"></div>
           <div id="comboWrap">🔥 Combo x<span id="comboVal">0</span></div>
         </div>
@@ -135,8 +136,13 @@
 
             <div class="score-save" id="raceScoreSave"></div>
 
-            <button class="big-btn" id="raceLeaveBtn">Back to Menu</button>
+            <!-- Only enabled once the result is known (both players finished) - see
+                 showRaceResult() in main.js. Goes back to the same room's lobby instead of
+                 disconnecting, so you can change the setup and go again without re-sharing
+                 the code. -->
+            <button class="big-btn hidden" id="raceAgainBtn">Play Again</button>
             <br>
+            <button class="ghost-btn" id="raceLeaveBtn">Leave</button>
             <button class="ghost-btn" id="raceViewLeaderboardBtn">🏆 Top Scores</button>
           </div>
         </div>
@@ -145,6 +151,21 @@
         <div class="screen hidden" id="leaderboardScreen">
           <div class="signboard">
             <h1 class="title" style="font-size:22px;">Top Scores</h1>
+
+            <div class="section-label" style="margin-top:0;">Difficulty</div>
+            <div class="chip-row" id="lbDiffRow">
+              <button class="chip-btn" data-diff="easy">Easy</button>
+              <button class="chip-btn selected" data-diff="normal">Normal</button>
+              <button class="chip-btn" data-diff="hard">Hard</button>
+              <button class="chip-btn" data-diff="relax">Relax</button>
+            </div>
+            <div class="section-label">Match by how many</div>
+            <div class="chip-row" id="lbCritRow">
+              <button class="chip-btn selected" data-count="1">1 attribute</button>
+              <button class="chip-btn" data-count="2">2 attributes</button>
+              <button class="chip-btn" data-count="3">3 attributes</button>
+            </div>
+
             <div id="leaderboardList" class="leaderboard-list"></div>
             <button class="ghost-btn" id="leaderboardBackBtn">Back</button>
           </div>

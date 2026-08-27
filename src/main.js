@@ -4,7 +4,7 @@
 
 import { makeRng } from "./rng.js";
 import {
-  createRoom, joinRoom, setRoomSetup, startRace, subscribeToRoom, writeMySeatUpdate,
+  createRoom, joinRoom, setRoomSetup, startRace, resetToLobby, subscribeToRoom, writeMySeatUpdate,
   getClientId, isRoomHost
 } from "./network/rooms.js";
 import { subscribeToGlobalLeaderboard, addScoreToLeaderboard } from "./network/leaderboard.js";
@@ -203,7 +203,9 @@ function saveName(name) {
 }
 
 // ---------- Global leaderboard: score-save widget shared by solo game-over + race-over ----------
-function renderScoreSave(container, score) {
+// diff/critCount say which category this score belongs on — see leaderboard.js for why a
+// single unified list wasn't a fair comparison (match-by-count directly multiplies the score).
+function renderScoreSave(container, score, diff, critCount) {
   container.innerHTML = "";
   if (score <= 0) return;
 
@@ -220,7 +222,7 @@ function renderScoreSave(container, score) {
     saveName(name);
     btn.disabled = true;
     status.textContent = 'Saving…';
-    addScoreToLeaderboard(name, score).then(function (rank) {
+    addScoreToLeaderboard(name, score, diff, critCount).then(function (rank) {
       status.textContent = rank ? ('Made the top 10 — #' + rank + '!') : 'Saved!';
       btn.disabled = false;
     }).catch(function (err) {
@@ -234,22 +236,60 @@ function renderScoreSave(container, score) {
 }
 
 // ---------- Leaderboard viewer ----------
+var DIFFS_FOR_LEADERBOARD = ['easy', 'normal', 'hard', 'relax'];
 var leaderboardUnsub = null;
-function openLeaderboard() {
+var lbDiff = 'normal';
+var lbCritCount = 1;
+
+/** diff/critCount default to whatever category was just played when opened from a game-over
+ * screen; opening from the start screen just keeps whatever was last viewed. */
+function openLeaderboard(diff, critCount) {
+  if (diff) lbDiff = diff;
+  if (critCount) lbCritCount = critCount;
+  document.querySelectorAll('#lbDiffRow .chip-btn').forEach(function (b) {
+    b.classList.toggle('selected', b.dataset.diff === lbDiff);
+  });
+  document.querySelectorAll('#lbCritRow .chip-btn').forEach(function (b) {
+    b.classList.toggle('selected', Number(b.dataset.count) === lbCritCount);
+  });
   showScreen(leaderboardScreen);
+  subscribeLeaderboard();
+}
+
+function subscribeLeaderboard() {
   leaderboardList.innerHTML = '<div class="leaderboard-empty">Loading…</div>';
   try {
     if (leaderboardUnsub) leaderboardUnsub();
-    leaderboardUnsub = subscribeToGlobalLeaderboard(renderLeaderboard);
+    leaderboardUnsub = subscribeToGlobalLeaderboard(lbDiff, lbCritCount, renderLeaderboard);
   } catch (err) {
     leaderboardList.innerHTML = '<div class="leaderboard-empty">' + (err.message || 'Leaderboard unavailable.') + '</div>';
   }
 }
+
+document.getElementById('lbDiffRow').addEventListener('click', function (e) {
+  var btn = e.target.closest('.chip-btn');
+  if (!btn) return;
+  lbDiff = btn.dataset.diff;
+  document.querySelectorAll('#lbDiffRow .chip-btn').forEach(function (b) { b.classList.toggle('selected', b === btn); });
+  subscribeLeaderboard();
+});
+document.getElementById('lbCritRow').addEventListener('click', function (e) {
+  var btn = e.target.closest('.chip-btn');
+  if (!btn) return;
+  lbCritCount = Number(btn.dataset.count);
+  document.querySelectorAll('#lbCritRow .chip-btn').forEach(function (b) { b.classList.toggle('selected', b === btn); });
+  subscribeLeaderboard();
+});
+
 // Reachable from the start screen and from both "finished a game" screens (solo game-over,
-// race-over) — same leaderboard, same "Back" (to the main menu) regardless of entry point.
-document.getElementById('viewLeaderboardBtn').addEventListener('click', openLeaderboard);
-document.getElementById('overViewLeaderboardBtn').addEventListener('click', openLeaderboard);
-document.getElementById('raceViewLeaderboardBtn').addEventListener('click', openLeaderboard);
+// race-over); the latter two jump straight to the category just played.
+document.getElementById('viewLeaderboardBtn').addEventListener('click', function () { openLeaderboard(); });
+document.getElementById('overViewLeaderboardBtn').addEventListener('click', function () {
+  openLeaderboard(state.diff, state.critList.length);
+});
+document.getElementById('raceViewLeaderboardBtn').addEventListener('click', function () {
+  openLeaderboard(state.diff, state.critList.length);
+});
 document.getElementById('leaderboardBackBtn').addEventListener('click', function () {
   if (leaderboardUnsub) { leaderboardUnsub(); leaderboardUnsub = null; }
   showScreen(startScreen);
@@ -321,6 +361,7 @@ function subscribeRace(code) {
 }
 
 function leaveRace() {
+  clearTimeout(setupWriteTimer);
   if (raceCtrl.unsub) raceCtrl.unsub();
   raceCtrl.code = null;
   raceCtrl.unsub = null;
@@ -333,6 +374,15 @@ function leaveRace() {
 document.getElementById('leaveLobbyBtn').addEventListener('click', leaveRace);
 document.getElementById('raceLeaveBtn').addEventListener('click', leaveRace);
 
+var raceAgainBtn = document.getElementById('raceAgainBtn');
+raceAgainBtn.addEventListener('click', function () {
+  if (!raceCtrl.code) return;
+  raceAgainBtn.disabled = true;
+  resetToLobby(raceCtrl.code).catch(function (err) {
+    lobbyErr.textContent = err && err.message ? err.message : 'Could not start a rematch.';
+  }).finally(function () { raceAgainBtn.disabled = false; });
+});
+
 function onRoomUpdate(room) {
   if (!room) {
     lobbyErr.textContent = 'The race was closed.';
@@ -340,6 +390,10 @@ function onRoomUpdate(room) {
   }
   raceCtrl.room = room;
   if (room.phase === 'lobby') {
+    // Reached either on first entering the lobby, or a "Play Again" sending the room back
+    // here from raceOverScreen (see resetToLobby) — either way, both browsers' listeners see
+    // this and both land back on the lobby together, no reconnecting required.
+    showScreen(lobbyScreen);
     renderLobby(room);
   } else if (room.phase === 'racing') {
     if (raceCtrl.gameStartedForSeed !== room.seed) {
@@ -385,6 +439,26 @@ function renderLobby(room) {
   }
 }
 
+// Each click updates raceCtrl.room's diff/crit LOCALLY right away (instant feedback, and both
+// fields always read from the same up-to-date object regardless of click order) and the
+// actual Firestore write is debounced — clicking diff then immediately clicking crit used to
+// fire two separate read-modify-write transactions back to back, and the second one would
+// read raceCtrl.room *before* the first write's snapshot echo had come back, silently
+// reverting the first change (confirmed: the diff change was lost when a crit change followed
+// it quickly) and occasionally contending with itself (a FAILED_PRECONDITION/400, same class
+// of bug as the earlier startRace race). Coalescing into one write after a short pause fixes
+// both.
+var setupWriteTimer = null;
+function queueSetupWrite() {
+  renderLobby(raceCtrl.room);
+  clearTimeout(setupWriteTimer);
+  setupWriteTimer = setTimeout(function () {
+    if (!raceCtrl.room) return;
+    setRoomSetup(raceCtrl.code, raceCtrl.room.diff, raceCtrl.room.crit).catch(function (err) {
+      lobbyErr.textContent = err && err.message ? err.message : 'Could not update setup.';
+    });
+  }, 250);
+}
 document.getElementById('lobbyCritRow').addEventListener('click', function (e) {
   var btn = e.target.closest('.chip-btn');
   if (!btn || !raceCtrl.room || !isRoomHost(raceCtrl.room, raceCtrl.myClientId)) return;
@@ -392,21 +466,19 @@ document.getElementById('lobbyCritRow').addEventListener('click', function (e) {
   var current = raceCtrl.room.crit;
   var selectedCount = Object.keys(current).filter(function (k) { return current[k]; }).length;
   if (current[crit] && selectedCount === 1) return;
-  var next = Object.assign({}, current);
-  next[crit] = !current[crit];
-  setRoomSetup(raceCtrl.code, raceCtrl.room.diff, next).catch(function (err) {
-    lobbyErr.textContent = err && err.message ? err.message : 'Could not update setup.';
-  });
+  raceCtrl.room.crit = Object.assign({}, current);
+  raceCtrl.room.crit[crit] = !current[crit];
+  queueSetupWrite();
 });
 document.getElementById('lobbyDiffGrid').addEventListener('click', function (e) {
   var btn = e.target.closest('.diff-btn');
   if (!btn || !raceCtrl.room || !isRoomHost(raceCtrl.room, raceCtrl.myClientId)) return;
-  setRoomSetup(raceCtrl.code, btn.dataset.diff, raceCtrl.room.crit).catch(function (err) {
-    lobbyErr.textContent = err && err.message ? err.message : 'Could not update setup.';
-  });
+  raceCtrl.room.diff = btn.dataset.diff;
+  queueSetupWrite();
 });
 startRaceBtn.addEventListener('click', function () {
   if (!raceCtrl.room) return;
+  clearTimeout(setupWriteTimer); // any pending debounced setup write is redundant now — startRace() writes the same diff/crit itself
   var room = raceCtrl.room;
   var diff = room.diff;
   var crit = room.crit;
@@ -469,7 +541,11 @@ function pushRaceState(force) {
 function showRaceOver() {
   raceOverSummary.textContent = 'Your score: ' + state.score;
   showScreen(raceOverScreen);
-  renderScoreSave(raceScoreSave, state.score);
+  renderScoreSave(raceScoreSave, state.score, state.diff, state.critList.length);
+  // Hidden until showRaceResult() knows the actual outcome — otherwise a "Play Again" click
+  // while the opponent is still mid-race would yank the room back to the lobby out from
+  // under them.
+  raceAgainBtn.classList.add('hidden');
 
   var oppSeat = raceCtrl.room ? raceCtrl.room.seats.filter(function (s) { return s.clientId !== raceCtrl.myClientId; })[0] : null;
   if (oppSeat) {
@@ -487,6 +563,7 @@ function showRaceResult(oppSeat) {
   // update after the opponent's result has already been shown once.
   if (state.race.resultShown) return;
   state.race.resultShown = true;
+  raceAgainBtn.classList.remove('hidden');
   if (state.score > oppSeat.score) { raceOverTitle.textContent = "You win! 🏆"; playSound('racewin'); }
   else if (state.score < oppSeat.score) { raceOverTitle.textContent = "You Soled Out! " + oppSeat.name + " wins."; playSound('raceloss'); }
   else raceOverTitle.textContent = "It's a tie!";
@@ -574,7 +651,7 @@ function endGame() {
     document.getElementById('overSummary').textContent = "Score: " + state.score;
     document.getElementById('overBest').textContent = "Best: " + best;
     showScreen(overScreen);
-    renderScoreSave(overScoreSave, state.score);
+    renderScoreSave(overScoreSave, state.score, state.diff, state.critList.length);
   }
 }
 
@@ -663,6 +740,34 @@ function buildShoeIcon(attrs, scaleOverride) {
 
   return wrap;
 }
+
+// Purely decorative — a handful of oversized, near-invisible shoe silhouettes drifting in the
+// deep background (see #bgShoes/.bg-shoe in style.css). Always the hand-drawn SVG shapes
+// regardless of whether real art is active for gameplay (simpler, synchronous, and a flat
+// silhouette is exactly what a background watermark wants). Rendered once at load, not per
+// game — restarting a run shouldn't reshuffle the wall behind it.
+function renderBackgroundShoes() {
+  var container = document.getElementById('bgShoes');
+  if (!container) return;
+  var COUNT = 4;
+  for (var i = 0; i < COUNT; i++) {
+    var style = STYLES[Math.floor(Math.random() * STYLES.length)];
+    var el = document.createElement('div');
+    el.className = 'bg-shoe';
+    el.style.setProperty('--shoe-color', 'var(--cream)');
+    el.style.setProperty('--bg-rot', (Math.random() * 40 - 20) + 'deg');
+    var size = 130 + Math.random() * 90;
+    el.style.width = size + 'px';
+    el.style.height = size + 'px';
+    el.style.left = (5 + Math.random() * 78) + '%';
+    el.style.top = (5 + Math.random() * 75) + '%';
+    el.style.animationDuration = (18 + Math.random() * 10) + 's';
+    el.style.animationDelay = (-Math.random() * 20) + 's'; // negative = already mid-cycle, so they don't all start in lockstep
+    el.innerHTML = SHOE_SVG[style];
+    container.appendChild(el);
+  }
+}
+renderBackgroundShoes();
 
 function matches(a, b) {
   for (var i = 0; i < state.critList.length; i++) {
@@ -788,7 +893,7 @@ function resolveDrop(item, crateObj, clientX, clientY) {
     crateObj.parked = item;
     crateObj.hint.style.display = 'none';
     crateObj.el.classList.add('parked');
-    var iconWrap = buildShoeIcon(item.attrs, 0.7);
+    var iconWrap = buildShoeIcon(item.attrs, 0.92);
     iconWrap.classList.add('park-shoe');
     crateObj.el.appendChild(iconWrap);
     crateObj.iconEl = iconWrap;
@@ -802,7 +907,7 @@ function resolveDrop(item, crateObj, clientX, clientY) {
     state.score += bonus;
     playSound(state.combo >= 2 ? 'combo' : 'match');
     flashCombo();
-    flyPointsToScore(bonus, crateObj.el);
+    flyPointsToScore(bonus, crateObj.el, item.attrs.color.hex);
     shipCrate(crateObj);
   } else {
     spawnToast(clientX, clientY);
@@ -837,8 +942,9 @@ function spawnToast(clientX, clientY) {
 }
 
 // The shipped pair's point value visibly travels from its shoebox up to the scoreboard
-// instead of the score just silently changing — fromEl is the crate that just shipped.
-function flyPointsToScore(points, fromEl) {
+// instead of the score just silently changing — fromEl is the crate that just shipped,
+// colorHex tints the number to match the shoe that just scored.
+function flyPointsToScore(points, fromEl, colorHex) {
   var stage = document.getElementById('stage');
   var stageRect = stage.getBoundingClientRect();
   var fromRect = fromEl.getBoundingClientRect();
@@ -847,18 +953,23 @@ function flyPointsToScore(points, fromEl) {
   var fly = document.createElement('div');
   fly.className = 'score-fly';
   fly.textContent = '+' + points;
+  fly.style.color = colorHex || 'var(--gold)';
   fly.style.left = (fromRect.left + fromRect.width / 2 - stageRect.left) + 'px';
   fly.style.top = (fromRect.top + fromRect.height / 2 - stageRect.top) + 'px';
+  // Starts big (a clear "pop" the instant it scores) and shrinks on the way to the scoreboard
+  // — the CSS transition below animates smoothly from this starting transform to the one set
+  // in the rAF further down.
+  fly.style.transform = 'translate(-50%, -50%) scale(1.7)';
   stage.appendChild(fly);
 
-  // Two rAFs: let the starting position actually paint before changing it, or some browsers
-  // collapse the transition and the number just appears at the destination instantly.
+  // Two rAFs: let the starting position/scale actually paint before changing it, or some
+  // browsers collapse the transition and the number just appears at the destination instantly.
   requestAnimationFrame(function () {
     requestAnimationFrame(function () {
       fly.style.left = (toRect.left + toRect.width / 2 - stageRect.left) + 'px';
       fly.style.top = (toRect.top + toRect.height / 2 - stageRect.top) + 'px';
-      fly.style.transform = 'translate(-50%, -50%) scale(0.45)';
-      fly.style.opacity = '0.15';
+      fly.style.transform = 'translate(-50%, -50%) scale(0.5)';
+      fly.style.opacity = '0.2';
     });
   });
 
