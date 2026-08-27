@@ -4,7 +4,7 @@
 // spam, no crash), so it's fine to add these one at a time.
 "use strict";
 
-var NAMES = ["pickup", "match", "combo", "fail", "gameover", "racewin", "racelose"];
+var NAMES = ["pickup", "match", "combo", "fail", "gameover", "racewin", "raceloss"];
 var MUTE_KEY = "sole-match-muted";
 
 function getMuted() {

@@ -289,13 +289,12 @@ h1.title {
 
 .shoe-icon { position: relative; width: 100%; height: 100%; }
 .shoe-icon svg { width: 100%; height: 100%; display: block; overflow: visible; }
-/* Real art (see src/shoeArt.js / public/shoes/README.md): the PNG is a mask, not a picture —
-   only its alpha channel is used to cut this shape out of a solid --shoe-color fill. */
+/* Real art (see src/shoeArt.js / public/shoes/README.md): already recolored onto a canvas per
+   (style, color) pair, so this is just a plain image. */
 .shoe-photo {
   position: absolute; inset: 0;
-  background-color: var(--shoe-color, #999);
-  mask-repeat: no-repeat; mask-position: center; mask-size: contain;
-  -webkit-mask-repeat: no-repeat; -webkit-mask-position: center; -webkit-mask-size: contain;
+  width: 100%; height: 100%;
+  object-fit: contain;
 }
 /* Every style paints its "shoe-upper" part(s) with --shoe-color — that's the part the color
    criterion is actually judging, same contract the old CSS-box version used, just via SVG
@@ -373,5 +372,23 @@ h1.title {
   padding: 2px 12px; z-index: 15;
 }
 #comboWrap.show { opacity: 1; }
+
+/* ---------- Score-fly: a shipped pair's points travel from the shoebox to the scoreboard ---------- */
+.score-fly {
+  position: absolute;
+  transform: translate(-50%, -50%) scale(1);
+  transition: left .45s cubic-bezier(.2, .7, .3, 1), top .45s cubic-bezier(.2, .7, .3, 1),
+    transform .45s ease, opacity .45s ease;
+  opacity: 1;
+  font-weight: 800;
+  font-size: 16px;
+  color: var(--gold);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 80;
+}
+@keyframes scoreBump { 0% { transform: scale(1); } 45% { transform: scale(1.4); } 100% { transform: scale(1); } }
+.score-bump { display: inline-flex; animation: scoreBump .32s ease; }
 
 #pauseOverlay { background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(2px); }

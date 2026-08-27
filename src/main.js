@@ -8,7 +8,7 @@ import {
   getClientId, isRoomHost
 } from "./network/rooms.js";
 import { subscribeToGlobalLeaderboard, addScoreToLeaderboard } from "./network/leaderboard.js";
-import { shoeImageUrl, shoeImageReady } from "./shoeArt.js";
+import { shoeImageReady, getRecoloredShoeUrl } from "./shoeArt.js";
 import { playSound, isMuted, toggleMuted } from "./sound.js";
 
 // ---------- Attribute pools ----------
@@ -488,7 +488,7 @@ function showRaceResult(oppSeat) {
   if (state.race.resultShown) return;
   state.race.resultShown = true;
   if (state.score > oppSeat.score) { raceOverTitle.textContent = "You win! 🏆"; playSound('racewin'); }
-  else if (state.score < oppSeat.score) { raceOverTitle.textContent = "You Soled Out! " + oppSeat.name + " wins."; playSound('racelose'); }
+  else if (state.score < oppSeat.score) { raceOverTitle.textContent = "You Soled Out! " + oppSeat.name + " wins."; playSound('raceloss'); }
   else raceOverTitle.textContent = "It's a tie!";
   raceOverStatus.textContent = "Final — you: " + state.score + " · " + oppSeat.name + ": " + oppSeat.score;
 }
@@ -529,7 +529,13 @@ function startGame(diffKey, crit, raceOpts) {
     itemSeq: 0,
     crates: [], // {el, parked: item|null}
     rng: raceOpts ? makeRng(raceOpts.seed) : Math.random,
-    race: raceOpts ? { code: raceOpts.code, myName: raceOpts.myName, oppName: raceOpts.oppName, lastPush: 0 } : null
+    // lastPush starts at "now", not 0: startGame()'s own setup calls updateScoreUI() below,
+    // which calls pushRaceState() — starting the throttle clock at 0 meant that very first
+    // call always passed the "500ms since last push" check and fired an immediate write,
+    // racing the host's own still-in-flight startRace() transaction on the same room doc
+    // (both touch the same document; the loser gets a FAILED_PRECONDITION version conflict —
+    // Firestore's transaction retry silently recovers, but it's a real, avoidable race).
+    race: raceOpts ? { code: raceOpts.code, myName: raceOpts.myName, oppName: raceOpts.oppName, lastPush: performance.now() } : null
   };
 
   relaxLabel.style.display = state.relax ? 'flex' : 'none';
@@ -637,14 +643,14 @@ function buildShoeIcon(attrs, scaleOverride) {
   wrap.style.setProperty('--shoe-color', attrs.color.hex);
   wrap.style.transform = 'scale(' + (scaleOverride || attrs.size.scale) + ')';
 
-  if (shoeImageReady(attrs.style)) {
-    // Real art: a mask-only element, recolored via the same --shoe-color the SVG fallback
-    // uses — see src/shoeArt.js.
-    var photo = document.createElement('div');
+  var recolored = shoeImageReady(attrs.style) ? getRecoloredShoeUrl(attrs.style, attrs.color.hex) : null;
+  if (recolored) {
+    // Real art, canvas-recolored per (style, color) and cached — see src/shoeArt.js for why
+    // this replaced an earlier live CSS-mask attempt.
+    var photo = document.createElement('img');
     photo.className = 'shoe-photo';
-    var maskUrl = 'url(' + shoeImageUrl(attrs.style) + ')';
-    photo.style.maskImage = maskUrl;
-    photo.style.webkitMaskImage = maskUrl;
+    photo.src = recolored;
+    photo.alt = '';
     wrap.appendChild(photo);
   } else {
     wrap.innerHTML = SHOE_SVG[attrs.style];
@@ -790,15 +796,16 @@ function resolveDrop(item, crateObj, clientX, clientY) {
   }
   // attempt pair
   var good = matches(item.attrs, crateObj.parked.attrs);
-  spawnToast(good, clientX, clientY);
   if (good) {
     state.combo++;
     var bonus = 10 * state.critList.length + Math.min(state.combo, 20) * 3;
     state.score += bonus;
     playSound(state.combo >= 2 ? 'combo' : 'match');
     flashCombo();
+    flyPointsToScore(bonus, crateObj.el);
     shipCrate(crateObj);
   } else {
+    spawnToast(clientX, clientY);
     state.combo = 0;
     loseLife();
   }
@@ -816,15 +823,57 @@ function shipCrate(crateObj) {
   }, 320);
 }
 
-function spawnToast(good, clientX, clientY) {
+// Only used for a bad-match attempt now — a good match gets the flying score number instead
+// (see flyPointsToScore below).
+function spawnToast(clientX, clientY) {
   var areaRect = gameArea.getBoundingClientRect();
   var t = document.createElement('div');
-  t.className = 'toast ' + (good ? 'good' : 'bad');
-  t.textContent = good ? 'Shipped! +' + (10 * state.critList.length + Math.min(state.combo, 20) * 3) : 'No match!';
+  t.className = 'toast bad';
+  t.textContent = 'No match!';
   t.style.left = (clientX - areaRect.left - 20) + 'px';
   t.style.top = (clientY - areaRect.top - 10) + 'px';
   gameArea.appendChild(t);
   setTimeout(function () { t.remove(); }, 700);
+}
+
+// The shipped pair's point value visibly travels from its shoebox up to the scoreboard
+// instead of the score just silently changing — fromEl is the crate that just shipped.
+function flyPointsToScore(points, fromEl) {
+  var stage = document.getElementById('stage');
+  var stageRect = stage.getBoundingClientRect();
+  var fromRect = fromEl.getBoundingClientRect();
+  var toRect = scoreVal.getBoundingClientRect();
+
+  var fly = document.createElement('div');
+  fly.className = 'score-fly';
+  fly.textContent = '+' + points;
+  fly.style.left = (fromRect.left + fromRect.width / 2 - stageRect.left) + 'px';
+  fly.style.top = (fromRect.top + fromRect.height / 2 - stageRect.top) + 'px';
+  stage.appendChild(fly);
+
+  // Two rAFs: let the starting position actually paint before changing it, or some browsers
+  // collapse the transition and the number just appears at the destination instantly.
+  requestAnimationFrame(function () {
+    requestAnimationFrame(function () {
+      fly.style.left = (toRect.left + toRect.width / 2 - stageRect.left) + 'px';
+      fly.style.top = (toRect.top + toRect.height / 2 - stageRect.top) + 'px';
+      fly.style.transform = 'translate(-50%, -50%) scale(0.45)';
+      fly.style.opacity = '0.15';
+    });
+  });
+
+  setTimeout(function () {
+    fly.remove();
+    bumpScore();
+  }, 480);
+}
+
+function bumpScore() {
+  var stat = scoreVal.closest('.stat');
+  if (!stat) return;
+  stat.classList.remove('score-bump');
+  void stat.offsetWidth; // restart the animation even if it's still mid-play from a combo
+  stat.classList.add('score-bump');
 }
 
 function flashCombo() {

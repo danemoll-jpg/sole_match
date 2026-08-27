@@ -6,7 +6,7 @@ Save 7 files here, named exactly (mp3, short, mono, normalized, no reverb tail):
 public/sounds/pickup.mp3      public/sounds/fail.mp3
 public/sounds/match.mp3       public/sounds/gameover.mp3
 public/sounds/combo.mp3       public/sounds/racewin.mp3
-                               public/sounds/racelose.mp3
+                               public/sounds/raceloss.mp3
 ```
 
 Each takes over automatically the moment it exists at that path (see `src/sound.js`) — nothing
@@ -36,7 +36,7 @@ rather than a retro arcade one.
   descending phrase on a warm synth pad or marimba, wistful/conclusive, not sad, ~1.5 seconds."
 - **racewin** (~1–1.5s) — you won a race. Short triumphant fanfare, upbeat. "A short warm
   triumphant fanfare, a few bright ascending notes, playful not epic/orchestral, ~1.5 seconds."
-- **racelose** (~1–1.5s) — the opponent won. Gentle, good-natured, not harsh. "A short gentle
+- **raceloss** (~1–1.5s) — the opponent won. Gentle, good-natured, not harsh. "A short gentle
   'aw, close one' descending phrase, soft synth or marimba, friendly rather than a failure
   buzzer, ~1.5 seconds."
 
