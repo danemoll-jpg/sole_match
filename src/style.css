@@ -245,20 +245,10 @@ h1.title {
   color: var(--cream); margin: 4px 0 12px;
 }
 
-.score-save {
-  display: flex; flex-direction: column; gap: 6px;
-  margin: 12px 0;
-}
-.score-save .row { display: flex; gap: 6px; }
-.score-save .text-input { margin-bottom: 0; }
-.score-save button {
-  font-size: 13px; font-weight: 800;
-  padding: 0 14px;
-  border-radius: 10px; border: none;
-  background: var(--gold); color: var(--felt-dark);
-  cursor: pointer; white-space: nowrap;
-}
-.score-save .status { font-size: 11.5px; font-weight: 700; color: var(--gold); min-height: 14px; }
+/* Just an auto-submit status line now (see autoSubmitScore in main.js) — no name input/button
+   here any more, the device's name lives on the start screen instead. */
+.score-save { margin: 12px 0; }
+.score-save .status { font-size: 12.5px; font-weight: 700; color: var(--gold); min-height: 14px; }
 
 .leaderboard-list {
   display: flex; flex-direction: column; gap: 5px;
@@ -310,7 +300,11 @@ h1.title {
 
 .shoe {
   position: absolute;
-  width: 56px; height: 56px;
+  /* Scales with the play area instead of a fixed px size — matches getShoeSize() in main.js,
+     which uses that same 9% figure against gameArea's actual width for spawn-position math.
+     Without this, shoes read as noticeably smaller on a tablet/desktop now that the stage
+     fills the screen instead of being capped at phone width. */
+  width: clamp(48px, 9vw, 84px); height: clamp(48px, 9vw, 84px);
   cursor: grab;
   touch-action: none;
   filter: drop-shadow(0 4px 4px rgba(0, 0, 0, 0.35));
@@ -366,7 +360,9 @@ h1.title {
 .crate {
   flex: 1;
   min-width: 0;
-  height: 64px;
+  /* Scales with the play area for the same reason .shoe does — a fixed height stopped growing
+     with everything else once the stage started filling the whole screen. */
+  height: clamp(64px, 11vw, 118px);
   background: linear-gradient(180deg, #fffdf7, var(--cream));
   border: 3px dashed var(--gold-dark);
   border-radius: 8px;
@@ -375,8 +371,8 @@ h1.title {
   transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease;
 }
 .crate.parked { border-style: solid; border-color: var(--gold); }
-.crate .park-shoe { width: 46px; height: 46px; pointer-events: none; }
-.crate .empty-hint { font-size: 9px; font-weight: 800; color: rgba(28, 46, 33, 0.45); }
+.crate .park-shoe { width: clamp(46px, 8.5vw, 92px); height: clamp(46px, 8.5vw, 92px); pointer-events: none; }
+.crate .empty-hint { font-size: clamp(9px, 1.6vw, 14px); font-weight: 800; color: rgba(28, 46, 33, 0.45); }
 .crate.hover-ok { transform: translateY(-4px) scale(1.08); box-shadow: 0 0 0 3px var(--good), 0 6px 10px rgba(0, 0, 0, 0.3); }
 .crate.hover-bad { transform: translateY(-2px) scale(1.04); box-shadow: 0 0 0 3px var(--bad), 0 6px 10px rgba(0, 0, 0, 0.3); }
 @keyframes popOut { from { transform: scale(1); opacity: 1; } to { transform: scale(1.5); opacity: 0; } }

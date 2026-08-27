@@ -40,7 +40,13 @@ var PRESETS = {
   relax: { lives: 99, fallMs: 8200, minFallMs: 8200, spawnMs: 1700, minSpawnMs: 1700, rampEveryMs: 999999, rampAmt: 1.0, unlockEveryMs: 26000 }
 };
 var CRATE_COUNT = 5;
-var SHOE_SIZE = 56; // keep in sync with .shoe { width/height } in style.css
+// .shoe's actual size is responsive (see the clamp() in style.css) so it stays a sensible
+// fraction of the play area on a tablet/desktop instead of shrinking relative to a now-fullscreen
+// stage — this mirrors that same clamp() in JS so spawn-position math matches the real
+// rendered size instead of assuming a fixed pixel value. Keep the two in sync if either changes.
+function getShoeSize() {
+  return Math.max(48, Math.min(84, gameArea.clientWidth * 0.09));
+}
 var BEST_KEY = "sole-match-best";
 var NAME_KEY = "sole-match-name";
 
@@ -202,37 +208,30 @@ function saveName(name) {
   try { localStorage.setItem(NAME_KEY, name); } catch (err) { /* ignore */ }
 }
 
-// ---------- Global leaderboard: score-save widget shared by solo game-over + race-over ----------
+// The device's name lives on the start screen (prefilled from last time, editable any time) —
+// there's no separate per-game name prompt any more, so a score can just be submitted
+// automatically the instant a game ends instead of waiting on a "Save Score" click (which was
+// also the source of a real bug: clicking it more than once added the same score to the
+// leaderboard again each time).
+var playerNameInput = document.getElementById('playerNameInput');
+playerNameInput.value = getSavedName();
+playerNameInput.addEventListener('input', function () { saveName(playerNameInput.value.trim()); });
+
+// ---------- Global leaderboard: auto-submit shared by solo game-over + race-over ----------
 // diff/critCount say which category this score belongs on — see leaderboard.js for why a
 // single unified list wasn't a fair comparison (match-by-count directly multiplies the score).
-function renderScoreSave(container, score, diff, critCount) {
+function autoSubmitScore(container, score, diff, critCount) {
   container.innerHTML = "";
   if (score <= 0) return;
-
-  var row = document.createElement('div'); row.className = 'row';
-  var input = document.createElement('input');
-  input.className = 'text-input'; input.maxLength = 16; input.placeholder = 'Your name';
-  input.value = getSavedName();
-  var btn = document.createElement('button'); btn.type = 'button'; btn.textContent = 'Save Score';
-  row.appendChild(input); row.appendChild(btn);
+  var name = getSavedName() || 'Player';
   var status = document.createElement('div'); status.className = 'status';
-
-  btn.addEventListener('click', function () {
-    var name = input.value.trim() || 'Player';
-    saveName(name);
-    btn.disabled = true;
-    status.textContent = 'Saving…';
-    addScoreToLeaderboard(name, score, diff, critCount).then(function (rank) {
-      status.textContent = rank ? ('Made the top 10 — #' + rank + '!') : 'Saved!';
-      btn.disabled = false;
-    }).catch(function (err) {
-      status.textContent = err && err.message ? err.message : 'Could not save score.';
-      btn.disabled = false;
-    });
-  });
-
-  container.appendChild(row);
+  status.textContent = 'Saving…';
   container.appendChild(status);
+  addScoreToLeaderboard(name, score, diff, critCount).then(function (rank) {
+    status.textContent = rank ? ('🏆 Made the top 10 — #' + rank + '!') : 'Saved!';
+  }).catch(function (err) {
+    status.textContent = err && err.message ? err.message : 'Could not save score.';
+  });
 }
 
 // ---------- Leaderboard viewer ----------
@@ -541,7 +540,7 @@ function pushRaceState(force) {
 function showRaceOver() {
   raceOverSummary.textContent = 'Your score: ' + state.score;
   showScreen(raceOverScreen);
-  renderScoreSave(raceScoreSave, state.score, state.diff, state.critList.length);
+  autoSubmitScore(raceScoreSave, state.score, state.diff, state.critList.length);
   // Hidden until showRaceResult() knows the actual outcome — otherwise a "Play Again" click
   // while the opponent is still mid-race would yank the room back to the lobby out from
   // under them.
@@ -602,6 +601,7 @@ function startGame(diffKey, crit, raceOpts) {
     pausedAccum: 0,
     pauseStart: null,
     running: true,
+    gameOverHandled: false,
     items: [],
     itemSeq: 0,
     crates: [], // {el, parked: item|null}
@@ -637,6 +637,11 @@ function startGame(diffKey, crit, raceOpts) {
 }
 
 function endGame() {
+  // Guards against running twice for the same game (e.g. two life-losing events landing in the
+  // same frame right at 0 lives) — now that the score submits itself automatically below
+  // instead of waiting on a button click, double-firing this would double-submit it.
+  if (state.gameOverHandled) return;
+  state.gameOverHandled = true;
   state.running = false;
   cancelAnimationFrame(rafId);
   var best = Math.max(state.score, getBest());
@@ -651,7 +656,7 @@ function endGame() {
     document.getElementById('overSummary').textContent = "Score: " + state.score;
     document.getElementById('overBest').textContent = "Best: " + best;
     showScreen(overScreen);
-    renderScoreSave(overScoreSave, state.score, state.diff, state.critList.length);
+    autoSubmitScore(overScoreSave, state.score, state.diff, state.critList.length);
   }
 }
 
@@ -784,12 +789,13 @@ function spawnShoe(now) {
   var attrs = randomAttrs();
   var areaW = gameArea.clientWidth;
   var margin = 30;
-  var x = margin + state.rng() * (areaW - margin * 2 - SHOE_SIZE);
+  var shoeSize = getShoeSize();
+  var x = margin + state.rng() * (areaW - margin * 2 - shoeSize);
 
   var el = document.createElement('div');
   el.className = 'shoe';
   el.appendChild(buildShoeIcon(attrs));
-  var startY = -(SHOE_SIZE + 4);
+  var startY = -(shoeSize + 4);
   el.style.left = x + 'px';
   el.style.top = startY + 'px';
   chute.appendChild(el);
