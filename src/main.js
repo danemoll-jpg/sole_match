@@ -8,6 +8,8 @@ import {
   getClientId, isRoomHost
 } from "./network/rooms.js";
 import { subscribeToGlobalLeaderboard, addScoreToLeaderboard } from "./network/leaderboard.js";
+import { shoeImageUrl, shoeImageReady } from "./shoeArt.js";
+import { playSound, isMuted, toggleMuted } from "./sound.js";
 
 // ---------- Attribute pools ----------
 var STYLES = ["sneaker", "boot", "sandal", "heel"];
@@ -168,6 +170,11 @@ startBtn.addEventListener('click', function () { startGame(chosenDiff, chosenCri
 document.getElementById('retryBtn').addEventListener('click', function () { startGame(chosenDiff, chosenCrit); });
 document.getElementById('changeDiffBtn').addEventListener('click', function () { showScreen(startScreen); });
 document.getElementById('pauseBtn').addEventListener('click', function () { togglePause(); });
+
+var muteBtn = document.getElementById('muteBtn');
+function renderMuteBtn() { muteBtn.textContent = isMuted() ? '🔇' : '🔊'; }
+muteBtn.addEventListener('click', function () { toggleMuted(); renderMuteBtn(); });
+renderMuteBtn();
 document.getElementById('resumeBtn').addEventListener('click', function () { togglePause(); });
 document.getElementById('restartFromPauseBtn').addEventListener('click', function () { startGame(chosenDiff, chosenCrit); });
 
@@ -476,8 +483,12 @@ function showRaceOver() {
 }
 
 function showRaceResult(oppSeat) {
-  if (state.score > oppSeat.score) raceOverTitle.textContent = "You win! 🏆";
-  else if (state.score < oppSeat.score) raceOverTitle.textContent = "You Soled Out! " + oppSeat.name + " wins.";
+  // Guard against re-firing (and re-playing the win/lose sound) on every subsequent snapshot
+  // update after the opponent's result has already been shown once.
+  if (state.race.resultShown) return;
+  state.race.resultShown = true;
+  if (state.score > oppSeat.score) { raceOverTitle.textContent = "You win! 🏆"; playSound('racewin'); }
+  else if (state.score < oppSeat.score) { raceOverTitle.textContent = "You Soled Out! " + oppSeat.name + " wins."; playSound('racelose'); }
   else raceOverTitle.textContent = "It's a tie!";
   raceOverStatus.textContent = "Final — you: " + state.score + " · " + oppSeat.name + ": " + oppSeat.score;
 }
@@ -553,6 +564,7 @@ function endGame() {
       .catch(function () { /* best effort */ });
     showRaceOver();
   } else {
+    playSound('gameover');
     document.getElementById('overSummary').textContent = "Score: " + state.score;
     document.getElementById('overBest').textContent = "Best: " + best;
     showScreen(overScreen);
@@ -624,7 +636,19 @@ function buildShoeIcon(attrs, scaleOverride) {
   wrap.className = 'shoe-icon';
   wrap.style.setProperty('--shoe-color', attrs.color.hex);
   wrap.style.transform = 'scale(' + (scaleOverride || attrs.size.scale) + ')';
-  wrap.innerHTML = SHOE_SVG[attrs.style];
+
+  if (shoeImageReady(attrs.style)) {
+    // Real art: a mask-only element, recolored via the same --shoe-color the SVG fallback
+    // uses — see src/shoeArt.js.
+    var photo = document.createElement('div');
+    photo.className = 'shoe-photo';
+    var maskUrl = 'url(' + shoeImageUrl(attrs.style) + ')';
+    photo.style.maskImage = maskUrl;
+    photo.style.webkitMaskImage = maskUrl;
+    wrap.appendChild(photo);
+  } else {
+    wrap.innerHTML = SHOE_SVG[attrs.style];
+  }
 
   var badge = document.createElement('div');
   badge.className = 'size-badge';
@@ -667,6 +691,7 @@ function spawnShoe(now) {
     startTime: now,
     duration: state.fallMs,
     dragging: false,
+    landing: false,
     dragOffsetX: 0, dragOffsetY: 0,
     curY: startY,
     removed: false,
@@ -680,7 +705,8 @@ function spawnShoe(now) {
 function attachDrag(item) {
   var el = item.el;
   el.addEventListener('pointerdown', function (e) {
-    if (!state || !state.running) return;
+    if (!state || !state.running || item.landing) return;
+    playSound('pickup');
     item.dragging = true;
     el.classList.add('dragging');
     try { el.setPointerCapture(e.pointerId); } catch (err) { }
@@ -716,11 +742,27 @@ function attachDrag(item) {
     // release — you don't have to actually drag it all the way down onto it.
     var crateObj = crateInColumn(e.clientX);
     if (crateObj) {
-      resolveDrop(item, crateObj, e.clientX, e.clientY);
+      dropIntoColumn(item, crateObj, e.clientX, e.clientY);
     } else {
       item.startTime = performance.now() - (item.curY / (gameArea.clientHeight - 10 - item.startY)) * item.duration;
     }
   });
+}
+
+// Finishes a lined-up release the way a Tetris piece finishes a drop: the shoe keeps falling
+// (a quick CSS transition, not an instant teleport) down out of the play area before it
+// actually lands in the box — resolveDrop only runs once that fall completes.
+function dropIntoColumn(item, crateObj, clientX, clientY) {
+  item.landing = true;
+  var el = item.el;
+  var areaH = gameArea.clientHeight;
+  var dropDist = Math.max(0, areaH - item.curY);
+  var dur = Math.max(120, Math.min(260, dropDist * 1.1));
+  el.style.transition = 'top ' + dur + 'ms cubic-bezier(.5,0,1,1)';
+  el.style.top = (areaH + 10) + 'px';
+  setTimeout(function () {
+    resolveDrop(item, crateObj, clientX, clientY);
+  }, dur);
 }
 
 // Which crate's horizontal column a given x-coordinate falls in, regardless of how high up
@@ -753,6 +795,7 @@ function resolveDrop(item, crateObj, clientX, clientY) {
     state.combo++;
     var bonus = 10 * state.critList.length + Math.min(state.combo, 20) * 3;
     state.score += bonus;
+    playSound(state.combo >= 2 ? 'combo' : 'match');
     flashCombo();
     shipCrate(crateObj);
   } else {
@@ -794,6 +837,7 @@ function flashCombo() {
 }
 
 function loseLife() {
+  playSound('fail');
   if (state.relax) return;
   state.lives--;
   renderHearts();
@@ -839,7 +883,7 @@ function loop(now) {
   var areaH = gameArea.clientHeight;
   for (var i = state.items.length - 1; i >= 0; i--) {
     var item = state.items[i];
-    if (item.dragging) continue;
+    if (item.dragging || item.landing) continue;
     var t = (now - item.startTime) / item.duration;
     if (t >= 1) {
       removeFromFallList(item, true);

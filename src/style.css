@@ -59,12 +59,9 @@ button { font-family: inherit; cursor: pointer; }
   height: 100%;
   max-height: 900px;
   background: linear-gradient(180deg, rgba(45, 106, 62, 0.55) 0%, rgba(22, 58, 34, 0.85) 100%);
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border-left: 3px solid var(--gold);
-  border-right: 3px solid var(--gold);
 }
 
 /* ---------- Header ---------- */
@@ -77,11 +74,12 @@ button { font-family: inherit; cursor: pointer; }
 }
 #topbar .stat { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 15px; }
 #hearts { display: flex; gap: 3px; }
-#pauseBtn {
+#pauseBtn, #muteBtn {
   background: var(--felt-light); border: none; color: var(--cream);
   width: 34px; height: 34px; border-radius: 10px; font-size: 16px;
   display: flex; align-items: center; justify-content: center; cursor: pointer;
 }
+#muteBtn { margin-right: 6px; }
 
 #criteriaBar {
   display: flex; gap: 6px; justify-content: center;
@@ -291,6 +289,14 @@ h1.title {
 
 .shoe-icon { position: relative; width: 100%; height: 100%; }
 .shoe-icon svg { width: 100%; height: 100%; display: block; overflow: visible; }
+/* Real art (see src/shoeArt.js / public/shoes/README.md): the PNG is a mask, not a picture —
+   only its alpha channel is used to cut this shape out of a solid --shoe-color fill. */
+.shoe-photo {
+  position: absolute; inset: 0;
+  background-color: var(--shoe-color, #999);
+  mask-repeat: no-repeat; mask-position: center; mask-size: contain;
+  -webkit-mask-repeat: no-repeat; -webkit-mask-position: center; -webkit-mask-size: contain;
+}
 /* Every style paints its "shoe-upper" part(s) with --shoe-color — that's the part the color
    criterion is actually judging, same contract the old CSS-box version used, just via SVG
    fill instead of a background-color div. shoe-sole/shoe-cuff/shoe-heel-block/shoe-strap use
