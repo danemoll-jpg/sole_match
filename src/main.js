@@ -38,6 +38,7 @@ var PRESETS = {
   relax: { lives: 99, fallMs: 8200, minFallMs: 8200, spawnMs: 1700, minSpawnMs: 1700, rampEveryMs: 999999, rampAmt: 1.0, unlockEveryMs: 26000 }
 };
 var CRATE_COUNT = 5;
+var SHOE_SIZE = 56; // keep in sync with .shoe { width/height } in style.css
 var BEST_KEY = "sole-match-best";
 var NAME_KEY = "sole-match-name";
 
@@ -227,7 +228,7 @@ function renderScoreSave(container, score) {
 
 // ---------- Leaderboard viewer ----------
 var leaderboardUnsub = null;
-document.getElementById('viewLeaderboardBtn').addEventListener('click', function () {
+function openLeaderboard() {
   showScreen(leaderboardScreen);
   leaderboardList.innerHTML = '<div class="leaderboard-empty">Loading…</div>';
   try {
@@ -236,7 +237,12 @@ document.getElementById('viewLeaderboardBtn').addEventListener('click', function
   } catch (err) {
     leaderboardList.innerHTML = '<div class="leaderboard-empty">' + (err.message || 'Leaderboard unavailable.') + '</div>';
   }
-});
+}
+// Reachable from the start screen and from both "finished a game" screens (solo game-over,
+// race-over) — same leaderboard, same "Back" (to the main menu) regardless of entry point.
+document.getElementById('viewLeaderboardBtn').addEventListener('click', openLeaderboard);
+document.getElementById('overViewLeaderboardBtn').addEventListener('click', openLeaderboard);
+document.getElementById('raceViewLeaderboardBtn').addEventListener('click', openLeaderboard);
 document.getElementById('leaderboardBackBtn').addEventListener('click', function () {
   if (leaderboardUnsub) { leaderboardUnsub(); leaderboardUnsub = null; }
   showScreen(startScreen);
@@ -394,8 +400,26 @@ document.getElementById('lobbyDiffGrid').addEventListener('click', function (e) 
 });
 startRaceBtn.addEventListener('click', function () {
   if (!raceCtrl.room) return;
-  var diff = raceCtrl.room.diff;
-  startRace(raceCtrl.code, diff, raceCtrl.room.crit, PRESETS[diff].lives).catch(function (err) {
+  var room = raceCtrl.room;
+  var diff = room.diff;
+  var crit = room.crit;
+  // Generate the seed here (host side) and start locally right away instead of waiting for
+  // startRace()'s write to round-trip back through our own subscribeToRoom listener — a
+  // transaction's outcome isn't applied optimistically, so waiting for it was a very
+  // noticeable delay before the host's own race began. Claiming gameStartedForSeed now means
+  // the eventual echo of this same seed from onRoomUpdate is recognized as already-started
+  // and just refreshes the opponent strip instead of starting a second time.
+  var seed = Math.floor(Math.random() * 0xffffffff);
+  raceCtrl.gameStartedForSeed = seed;
+  var mySeat = room.seats.filter(function (s) { return s.clientId === raceCtrl.myClientId; })[0];
+  var oppSeat = room.seats.filter(function (s) { return s.clientId !== raceCtrl.myClientId; })[0];
+  startGame(diff, crit, {
+    code: raceCtrl.code,
+    seed: seed,
+    myName: mySeat ? mySeat.name : 'You',
+    oppName: oppSeat ? oppSeat.name : 'Opponent'
+  });
+  startRace(raceCtrl.code, diff, crit, PRESETS[diff].lives, seed).catch(function (err) {
     lobbyErr.textContent = err && err.message ? err.message : 'Could not start the race.';
   });
 });
@@ -625,25 +649,26 @@ function spawnShoe(now) {
   var attrs = randomAttrs();
   var areaW = gameArea.clientWidth;
   var margin = 30;
-  var x = margin + state.rng() * (areaW - margin * 2 - 48);
+  var x = margin + state.rng() * (areaW - margin * 2 - SHOE_SIZE);
 
   var el = document.createElement('div');
   el.className = 'shoe';
   el.appendChild(buildShoeIcon(attrs));
+  var startY = -(SHOE_SIZE + 4);
   el.style.left = x + 'px';
-  el.style.top = '-52px';
+  el.style.top = startY + 'px';
   chute.appendChild(el);
 
   var item = {
     id: state.itemSeq++,
     attrs: attrs,
     el: el,
-    startY: -52,
+    startY: startY,
     startTime: now,
     duration: state.fallMs,
     dragging: false,
     dragOffsetX: 0, dragOffsetY: 0,
-    curY: -52,
+    curY: startY,
     removed: false,
     parkedIn: null
   };
@@ -672,7 +697,7 @@ function attachDrag(item) {
     el.style.left = nx + 'px';
     el.style.top = ny + 'px';
 
-    var crateObj = crateUnder(e.clientX, e.clientY);
+    var crateObj = crateInColumn(e.clientX);
     state.crates.forEach(function (c) {
       c.el.classList.remove('hover-ok', 'hover-bad');
       if (c === crateObj) {
@@ -687,7 +712,9 @@ function attachDrag(item) {
     el.classList.remove('dragging');
     state.crates.forEach(function (c) { c.el.classList.remove('hover-ok', 'hover-bad'); });
 
-    var crateObj = crateUnder(e.clientX, e.clientY);
+    // Column alignment, not a precise drop: line the shoe up over any box's column and
+    // release — you don't have to actually drag it all the way down onto it.
+    var crateObj = crateInColumn(e.clientX);
     if (crateObj) {
       resolveDrop(item, crateObj, e.clientX, e.clientY);
     } else {
@@ -696,12 +723,14 @@ function attachDrag(item) {
   });
 }
 
-function crateUnder(clientX, clientY) {
-  var el = document.elementFromPoint(clientX, clientY);
-  if (!el) return null;
-  var crateEl = el.closest('.crate');
-  if (!crateEl) return null;
-  return state.crates.filter(function (c) { return c.el === crateEl; })[0] || null;
+// Which crate's horizontal column a given x-coordinate falls in, regardless of how high up
+// the release happens — see the pointerup handler above.
+function crateInColumn(clientX) {
+  for (var i = 0; i < state.crates.length; i++) {
+    var r = state.crates[i].el.getBoundingClientRect();
+    if (clientX >= r.left && clientX <= r.right) return state.crates[i];
+  }
+  return null;
 }
 
 function resolveDrop(item, crateObj, clientX, clientY) {

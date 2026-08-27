@@ -14,16 +14,26 @@
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
 }
 
-* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
-html, body { height: 100%; }
+/* touch-action: none at the root, everywhere, is the actual fix for "the page scrolls
+   instead of letting you drag a shoe" on iPad/touch browsers — overflow:hidden alone isn't
+   reliably enough to stop a touch-driven pan/scroll gesture from being interpreted by the
+   browser before our own pointer handlers see it. .text-input opts back into normal touch
+   text-editing behavior (tap-to-focus, cursor placement) below. */
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; touch-action: none; }
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 
 body {
   margin: 0;
+  /* position:fixed + inset:0 pins body exactly to the visual viewport, sidestepping both the
+     100vh-vs-actual-visible-height ambiguity on mobile browsers and any quirk that would
+     otherwise let the outer document itself become scrollable (the "pointless scrollbar"
+     bug) — this app is a single fixed-size screen and should never scroll at the page level. */
+  position: fixed;
+  inset: 0;
   background: radial-gradient(circle at top, var(--felt) 0%, var(--felt-dark) 75%);
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 100vh;
   color: var(--text-light);
   overflow: hidden;
 }
@@ -46,7 +56,7 @@ button { font-family: inherit; cursor: pointer; }
   position: relative;
   width: 100%;
   max-width: 430px;
-  height: 100vh;
+  height: 100%;
   max-height: 900px;
   background: linear-gradient(180deg, rgba(45, 106, 62, 0.55) 0%, rgba(22, 58, 34, 0.85) 100%);
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
@@ -189,6 +199,7 @@ h1.title {
 
 /* ---------- Play Online / Lobby / Race Over / Leaderboard ---------- */
 .text-input {
+  touch-action: manipulation; /* opt back into normal tap-to-focus/cursor placement */
   width: 100%;
   font-size: 15px; font-weight: 700; font-family: inherit;
   padding: 9px 12px;
@@ -270,7 +281,7 @@ h1.title {
 
 .shoe {
   position: absolute;
-  width: 48px; height: 48px;
+  width: 56px; height: 56px;
   cursor: grab;
   touch-action: none;
   filter: drop-shadow(0 4px 4px rgba(0, 0, 0, 0.35));
@@ -284,14 +295,21 @@ h1.title {
    criterion is actually judging, same contract the old CSS-box version used, just via SVG
    fill instead of a background-color div. shoe-sole/shoe-cuff/shoe-heel-block/shoe-strap use
    --sole (a fixed dark tone) so they read as shoe "hardware" regardless of chosen color. */
-.shoe-icon .shoe-sole { fill: var(--sole); }
-.shoe-icon .shoe-upper { fill: var(--shoe-color, #999); }
+.shoe-icon .shoe-sole { fill: var(--sole); stroke: rgba(0, 0, 0, 0.4); stroke-width: 1.5; }
+.shoe-icon .shoe-upper {
+  fill: var(--shoe-color, #999);
+  /* A dark outline is what actually made these read as distinct shoe silhouettes rather than
+     flat color blobs blending into the felt background once falling at real game size. */
+  stroke: rgba(0, 0, 0, 0.45);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+}
 .shoe-icon .shoe-lace { stroke: var(--felt-dark); stroke-width: 2.5; stroke-linecap: round; opacity: 0.55; }
 .shoe-icon .shoe-tread { fill: var(--felt-dark); opacity: 0.3; }
 .shoe-icon .shoe-cuff { fill: var(--sole); opacity: 0.85; }
 .shoe-icon .shoe-strap { fill: none; stroke: var(--sole); stroke-width: 7; stroke-linecap: round; }
 .shoe-icon .shoe-buckle { fill: var(--gold); }
-.shoe-icon .shoe-heel-block { fill: var(--sole); }
+.shoe-icon .shoe-heel-block { fill: var(--sole); stroke: rgba(0, 0, 0, 0.4); stroke-width: 1.5; }
 .shoe-icon .size-badge {
   position: absolute; top: -4px; right: -4px;
   width: 15px; height: 15px; border-radius: 50%;
