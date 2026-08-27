@@ -377,6 +377,14 @@ h1.title {
 .crate.hover-bad { transform: translateY(-2px) scale(1.04); box-shadow: 0 0 0 3px var(--bad), 0 6px 10px rgba(0, 0, 0, 0.3); }
 @keyframes popOut { from { transform: scale(1); opacity: 1; } to { transform: scale(1.5); opacity: 0; } }
 .crate.shipped .park-shoe { animation: popOut .35s ease forwards; }
+@keyframes rejectOut {
+  0% { transform: translateX(0) scale(1); opacity: 1; }
+  30% { transform: translateX(-7px) scale(1); }
+  60% { transform: translateX(7px) scale(0.95); }
+  100% { transform: translateX(-3px) scale(0.6); opacity: 0; }
+}
+.crate.cleared .park-shoe { animation: rejectOut .35s ease forwards; }
+.crate.cleared { border-color: var(--bad); }
 
 /* ---------- Toasts / combo ---------- */
 .toast {

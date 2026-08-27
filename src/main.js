@@ -13,14 +13,22 @@ import { playSound, isMuted, toggleMuted } from "./sound.js";
 
 // ---------- Attribute pools ----------
 var STYLES = ["sneaker", "boot", "sandal", "heel"];
+// Chosen/checked for pairwise separation, not just "10 different-looking swatches" — measured
+// via a weighted RGB distance (see scratch color-audit script) rather than eyeballing, since a
+// pair can look fine side by side in a palette swatch and still get mixed up on a small,
+// fast-moving, briefly-glimpsed falling shoe. Two rounds of this: "coral" was originally
+// #F2795C, a warm orange-red that sat only ~12° of hue away from crimson and got reported as
+// genuinely confusable in play; moved it out of the red/orange cluster entirely into a
+// lime/yellow-green (renamed to match) instead of just nudging the same hue further out. Teal
+// also got pulled further from both ocean (blue) and forest (green), the next-closest pair.
 var COLORS = [
   { key: "crimson", hex: "#E14B4B" },
   { key: "ocean", hex: "#3E7CB1" },
   { key: "forest", hex: "#4C9A6B" },
   { key: "sunflower", hex: "#E8B33D" },
   { key: "grape", hex: "#8B5FBF" },
-  { key: "coral", hex: "#F2795C" },
-  { key: "teal", hex: "#2F9C95" },
+  { key: "lime", hex: "#A9C23F" },
+  { key: "teal", hex: "#2FB5A8" },
   { key: "navy", hex: "#2E4374" },
   { key: "blush", hex: "#E88FB0" },
   { key: "charcoal", hex: "#3B3B3F" }
@@ -183,6 +191,13 @@ muteBtn.addEventListener('click', function () { toggleMuted(); renderMuteBtn(); 
 renderMuteBtn();
 document.getElementById('resumeBtn').addEventListener('click', function () { togglePause(); });
 document.getElementById('restartFromPauseBtn').addEventListener('click', function () { startGame(chosenDiff, chosenCrit); });
+document.getElementById('endGameFromPauseBtn').addEventListener('click', function () {
+  // Mainly for Relax mode, which has no lives and so never ends on its own — but works as a
+  // general "quit early" for any mode. showScreen() (called inside endGame()) only manages
+  // the main-navigation screens, not pauseOverlay, so it needs hiding explicitly here.
+  pauseOverlay.classList.add('hidden');
+  endGame();
+});
 
 // ---------- Best score (local top score) ----------
 function getBest() {
@@ -919,6 +934,12 @@ function resolveDrop(item, crateObj, clientX, clientY) {
     spawnToast(clientX, clientY);
     state.combo = 0;
     loseLife();
+    // A wrong drop clears the box instead of leaving the mismatched shoe parked there — without
+    // this, a box can get stuck holding a color/style that just doesn't come around again for a
+    // long time (most visible in Relax mode, where the growing color pool made this a real
+    // dead end: several boxes stuck on rare colors with no way to free them up). Any drop
+    // attempt, right or wrong, now always resolves the box either way.
+    clearCrate(crateObj);
   }
   updateScoreUI();
   removeFromFallList(item, true);
@@ -934,13 +955,25 @@ function shipCrate(crateObj) {
   }, 320);
 }
 
+// Same cleanup as shipCrate, different reason (a mismatch, not a success) and a distinct
+// "rejected" animation instead of the triumphant pop — see resolveDrop's bad-match branch.
+function clearCrate(crateObj) {
+  crateObj.el.classList.add('cleared');
+  setTimeout(function () {
+    if (crateObj.iconEl) crateObj.iconEl.remove();
+    crateObj.el.classList.remove('cleared', 'parked');
+    crateObj.hint.style.display = 'block';
+    crateObj.parked = null;
+  }, 320);
+}
+
 // Only used for a bad-match attempt now — a good match gets the flying score number instead
 // (see flyPointsToScore below).
 function spawnToast(clientX, clientY) {
   var areaRect = gameArea.getBoundingClientRect();
   var t = document.createElement('div');
   t.className = 'toast bad';
-  t.textContent = 'No match!';
+  t.textContent = 'No match — box cleared!';
   t.style.left = (clientX - areaRect.left - 20) + 'px';
   t.style.top = (clientY - areaRect.top - 10) + 'px';
   gameArea.appendChild(t);
