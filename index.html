@@ -21,6 +21,14 @@
         </div>
         <div id="criteriaBar"></div>
 
+        <!-- Only shown during a race (state.race set in main.js) — live view of the other
+             seat's progress, refreshed from the room's realtime snapshot. -->
+        <div id="opponentBar" class="hidden">
+          <span id="oppNameVal">Opponent</span>
+          <span class="opp-stat">❤️ <span id="oppLivesVal">0</span></span>
+          <span class="opp-stat">🏆 <span id="oppScoreVal">0</span></span>
+        </div>
+
         <div id="gameArea">
           <div id="chute"></div>
           <div id="comboWrap">🔥 Combo x<span id="comboVal">0</span></div>
@@ -51,6 +59,89 @@
 
             <div id="warnMsg"></div>
             <button class="big-btn" id="startBtn">Start Sorting</button>
+            <br>
+            <button class="ghost-btn" id="playOnlineBtn">🆚 Play Online (race a friend)</button>
+            <br>
+            <button class="ghost-btn" id="viewLeaderboardBtn">🏆 Top Scores</button>
+          </div>
+        </div>
+
+        <!-- PLAY ONLINE: create or join a race -->
+        <div class="screen hidden" id="onlineScreen">
+          <div class="signboard">
+            <h1 class="title" style="font-size:22px;">Play Online</h1>
+            <p class="subtitle">Race a friend on another device — you both get the exact same run of shoes, whoever scores higher wins.</p>
+
+            <div class="section-label">Your name</div>
+            <input class="text-input" id="onlineNameInput" maxlength="16" placeholder="Player" />
+
+            <div class="section-label">Create a race</div>
+            <button class="big-btn" id="createRaceBtn">Create Race</button>
+
+            <div class="section-label">Join a race</div>
+            <input class="text-input" id="joinCodeInput" maxlength="4" placeholder="CODE" style="text-transform:uppercase;" />
+            <button class="big-btn" id="joinRaceBtn">Join Race</button>
+
+            <div id="onlineErr" class="err-msg"></div>
+            <button class="ghost-btn" id="onlineBackBtn">Back</button>
+          </div>
+        </div>
+
+        <!-- LOBBY: waiting room before a race starts -->
+        <div class="screen hidden" id="lobbyScreen">
+          <div class="signboard">
+            <h1 class="title" style="font-size:22px;">Race Lobby</h1>
+            <p class="subtitle">Code: <span id="lobbyCode" class="room-code"></span> — share it with your opponent</p>
+
+            <div class="seat-row" id="lobbySeats"></div>
+
+            <div id="lobbyHostControls">
+              <div class="section-label">Match by (pick at least one)</div>
+              <div class="chip-row" id="lobbyCritRow">
+                <button class="chip-btn selected" data-crit="color">🎨 Color</button>
+                <button class="chip-btn" data-crit="style">👟 Style</button>
+                <button class="chip-btn" data-crit="size">📏 Size</button>
+              </div>
+              <div class="section-label">Difficulty</div>
+              <div class="diff-grid" id="lobbyDiffGrid">
+                <button class="diff-btn" data-diff="easy">Easy<small>slow &amp; forgiving</small></button>
+                <button class="diff-btn selected" data-diff="normal">Normal<small>steady pace</small></button>
+                <button class="diff-btn" data-diff="hard">Hard<small>fast &amp; strict</small></button>
+              </div>
+              <button class="big-btn" id="startRaceBtn" disabled>Start Race</button>
+            </div>
+            <p class="subtitle" id="lobbyGuestNote">Waiting for the host to start the race…</p>
+
+            <div id="lobbyErr" class="err-msg"></div>
+            <button class="ghost-btn" id="leaveLobbyBtn">Leave</button>
+          </div>
+        </div>
+
+        <!-- RACE OVER: shown once *your* run ends — either waiting on the opponent, or (once
+             they've finished too) the final result. Content is filled in by main.js. -->
+        <div class="screen hidden" id="raceOverScreen">
+          <div class="signboard">
+            <h1 class="title" id="raceOverTitle" style="font-size:22px;">Nice run!</h1>
+            <p class="subtitle" id="raceOverSummary">Your score: 0</p>
+            <p class="subtitle" id="raceOverStatus">Waiting for your opponent to finish…</p>
+            <div class="opp-stat-row">
+              <span class="opp-stat">👤 <span id="raceOverOppName">Opponent</span></span>
+              <span class="opp-stat">❤️ <span id="raceOverOppLives">0</span></span>
+              <span class="opp-stat">🏆 <span id="raceOverOppScore">0</span></span>
+            </div>
+
+            <div class="score-save" id="raceScoreSave"></div>
+
+            <button class="big-btn" id="raceLeaveBtn">Back to Menu</button>
+          </div>
+        </div>
+
+        <!-- LEADERBOARD -->
+        <div class="screen hidden" id="leaderboardScreen">
+          <div class="signboard">
+            <h1 class="title" style="font-size:22px;">Top Scores</h1>
+            <div id="leaderboardList" class="leaderboard-list"></div>
+            <button class="ghost-btn" id="leaderboardBackBtn">Back</button>
           </div>
         </div>
 
@@ -64,12 +155,15 @@
           </div>
         </div>
 
-        <!-- GAME OVER SCREEN -->
+        <!-- GAME OVER SCREEN (solo play) -->
         <div class="screen hidden" id="overScreen">
           <div class="signboard">
-            <h1 class="title" style="font-size:24px;">Shop's Closed!</h1>
+            <h1 class="title" style="font-size:24px;">You Soled Out!</h1>
             <p class="subtitle" id="overSummary">Score: 0</p>
             <p class="subtitle" id="overBest"></p>
+
+            <div class="score-save" id="overScoreSave"></div>
+
             <button class="big-btn" id="retryBtn">Play Again</button>
             <br>
             <button class="ghost-btn" id="changeDiffBtn">Change Setup</button>

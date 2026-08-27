@@ -2,6 +2,13 @@
 // ship the pair before the box fills up wrong. See README.md for rules and project layout.
 "use strict";
 
+import { makeRng } from "./rng.js";
+import {
+  createRoom, joinRoom, setRoomSetup, startRace, subscribeToRoom, writeMySeatUpdate,
+  getClientId, isRoomHost
+} from "./network/rooms.js";
+import { subscribeToGlobalLeaderboard, addScoreToLeaderboard } from "./network/leaderboard.js";
+
 // ---------- Attribute pools ----------
 var STYLES = ["sneaker", "boot", "sandal", "heel"];
 var COLORS = [
@@ -9,7 +16,12 @@ var COLORS = [
   { key: "ocean", hex: "#3E7CB1" },
   { key: "forest", hex: "#4C9A6B" },
   { key: "sunflower", hex: "#E8B33D" },
-  { key: "grape", hex: "#8B5FBF" }
+  { key: "grape", hex: "#8B5FBF" },
+  { key: "coral", hex: "#F2795C" },
+  { key: "teal", hex: "#2F9C95" },
+  { key: "navy", hex: "#2E4374" },
+  { key: "blush", hex: "#E88FB0" },
+  { key: "charcoal", hex: "#3B3B3F" }
 ];
 var SIZES = [
   { key: "S", scale: 0.82, label: "S" },
@@ -27,6 +39,51 @@ var PRESETS = {
 };
 var CRATE_COUNT = 5;
 var BEST_KEY = "sole-match-best";
+var NAME_KEY = "sole-match-name";
+
+// ---------- Shoe art (inline SVG, colored via --shoe-color) ----------
+// One shared sole shape for the three low-profile styles; the heel style gets its own
+// shorter sole plus a raised heel post, since a stiletto's sole doesn't span the full
+// footprint the way a sneaker/boot/sandal's does.
+var SOLE_D = "M6,88 C4,94 8,97 16,97 L84,97 C93,97 96,93 94,86 C92,81 84,80 78,80 L14,80 C9,80 7,83 6,88 Z";
+var TREAD =
+  '<g class="shoe-tread">' +
+  '<rect x="20" y="91" width="3" height="4"/><rect x="38" y="91" width="3" height="4"/>' +
+  '<rect x="56" y="91" width="3" height="4"/><rect x="74" y="91" width="3" height="4"/>' +
+  '</g>';
+var SHOE_SVG = {
+  sneaker:
+    '<svg viewBox="0 0 100 100">' +
+    '<path class="shoe-sole" d="' + SOLE_D + '"/>' +
+    '<path class="shoe-upper" d="M14,80 C11,62 15,44 28,36 C38,30 52,28 64,32 C78,37 88,48 90,62 L90,80 Z"/>' +
+    '<line class="shoe-lace" x1="34" y1="35" x2="40" y2="45"/>' +
+    '<line class="shoe-lace" x1="42" y1="32" x2="48" y2="42"/>' +
+    '<line class="shoe-lace" x1="50" y1="32" x2="56" y2="42"/>' +
+    TREAD +
+    '</svg>',
+  boot:
+    '<svg viewBox="0 0 100 100">' +
+    '<path class="shoe-sole" d="' + SOLE_D + '"/>' +
+    '<path class="shoe-upper" d="M12,80 C10,55 10,30 14,16 C16,8 22,4 30,4 L78,4 C86,4 90,8 88,16 C88,30 86,48 88,62 C92,68 92,74 90,80 Z"/>' +
+    '<rect class="shoe-cuff" x="12" y="3" width="76" height="9" rx="4"/>' +
+    TREAD +
+    '</svg>',
+  sandal:
+    '<svg viewBox="0 0 100 100">' +
+    '<path class="shoe-sole" d="' + SOLE_D + '"/>' +
+    '<path class="shoe-upper" d="M10,80 C8,72 12,66 20,64 L80,64 C88,66 92,72 90,80 Z"/>' +
+    '<path class="shoe-strap" d="M50,63 L36,74"/>' +
+    '<path class="shoe-strap" d="M50,63 L64,74"/>' +
+    '<circle class="shoe-buckle" cx="50" cy="63" r="3.5"/>' +
+    '</svg>',
+  heel:
+    '<svg viewBox="0 0 100 100">' +
+    '<path class="shoe-sole" d="M86,48 C89,60 86,70 78,77 L83,84 C87,89 93,89 97,85 C100,81 99,73 95,65 C92,58 89,52 86,48 Z"/>' +
+    '<path class="shoe-heel-block" d="M16,55 L13,97 L25,55 Z"/>' +
+    '<path class="shoe-upper" d="M20,55 C17,36 27,19 45,17 C62,16 75,27 80,44 C83,56 80,66 72,73 L26,64 C22,62 20,59 20,55 Z"/>' +
+    '<line class="shoe-strap" x1="28" y1="30" x2="70" y2="26" stroke-width="3" opacity="0.6"/>' +
+    '</svg>'
+};
 
 var state = null;
 var chosenDiff = "normal";
@@ -36,6 +93,10 @@ var rafId = null;
 var startScreen = document.getElementById('startScreen');
 var pauseOverlay = document.getElementById('pauseOverlay');
 var overScreen = document.getElementById('overScreen');
+var onlineScreen = document.getElementById('onlineScreen');
+var lobbyScreen = document.getElementById('lobbyScreen');
+var raceOverScreen = document.getElementById('raceOverScreen');
+var leaderboardScreen = document.getElementById('leaderboardScreen');
 var chute = document.getElementById('chute');
 var crateRow = document.getElementById('crateRow');
 var criteriaBar = document.getElementById('criteriaBar');
@@ -47,8 +108,40 @@ var comboVal = document.getElementById('comboVal');
 var gameArea = document.getElementById('gameArea');
 var warnMsg = document.getElementById('warnMsg');
 var startBtn = document.getElementById('startBtn');
+var opponentBar = document.getElementById('opponentBar');
+var oppNameVal = document.getElementById('oppNameVal');
+var oppLivesVal = document.getElementById('oppLivesVal');
+var oppScoreVal = document.getElementById('oppScoreVal');
 
-// ---------- Setup screen interactions ----------
+// Play Online / lobby / race-over / leaderboard elements
+var onlineNameInput = document.getElementById('onlineNameInput');
+var joinCodeInput = document.getElementById('joinCodeInput');
+var createRaceBtn = document.getElementById('createRaceBtn');
+var joinRaceBtn = document.getElementById('joinRaceBtn');
+var onlineErr = document.getElementById('onlineErr');
+var lobbyCode = document.getElementById('lobbyCode');
+var lobbySeats = document.getElementById('lobbySeats');
+var lobbyHostControls = document.getElementById('lobbyHostControls');
+var lobbyGuestNote = document.getElementById('lobbyGuestNote');
+var startRaceBtn = document.getElementById('startRaceBtn');
+var lobbyErr = document.getElementById('lobbyErr');
+var raceOverTitle = document.getElementById('raceOverTitle');
+var raceOverSummary = document.getElementById('raceOverSummary');
+var raceOverStatus = document.getElementById('raceOverStatus');
+var raceOverOppName = document.getElementById('raceOverOppName');
+var raceOverOppLives = document.getElementById('raceOverOppLives');
+var raceOverOppScore = document.getElementById('raceOverOppScore');
+var raceScoreSave = document.getElementById('raceScoreSave');
+var overScoreSave = document.getElementById('overScoreSave');
+var leaderboardList = document.getElementById('leaderboardList');
+
+var ALL_SCREENS = [startScreen, overScreen, onlineScreen, lobbyScreen, raceOverScreen, leaderboardScreen];
+function showScreen(el) {
+  ALL_SCREENS.forEach(function (s) { s.classList.add('hidden'); });
+  if (el) el.classList.remove('hidden');
+}
+
+// ---------- Setup screen interactions (solo play) ----------
 document.getElementById('critRow').addEventListener('click', function (e) {
   var btn = e.target.closest('.chip-btn');
   if (!btn) return;
@@ -72,15 +165,12 @@ document.getElementById('diffGrid').addEventListener('click', function (e) {
 
 startBtn.addEventListener('click', function () { startGame(chosenDiff, chosenCrit); });
 document.getElementById('retryBtn').addEventListener('click', function () { startGame(chosenDiff, chosenCrit); });
-document.getElementById('changeDiffBtn').addEventListener('click', function () {
-  overScreen.classList.add('hidden');
-  startScreen.classList.remove('hidden');
-});
+document.getElementById('changeDiffBtn').addEventListener('click', function () { showScreen(startScreen); });
 document.getElementById('pauseBtn').addEventListener('click', function () { togglePause(); });
 document.getElementById('resumeBtn').addEventListener('click', function () { togglePause(); });
 document.getElementById('restartFromPauseBtn').addEventListener('click', function () { startGame(chosenDiff, chosenCrit); });
 
-// ---------- Best score (local top score, same localStorage approach as Par Five's leaderboard) ----------
+// ---------- Best score (local top score) ----------
 function getBest() {
   try {
     return parseInt(localStorage.getItem(BEST_KEY), 10) || 0;
@@ -97,8 +187,279 @@ function saveBestIfNeeded(score) {
   }
 }
 
+function getSavedName() {
+  try { return localStorage.getItem(NAME_KEY) || ""; } catch (err) { return ""; }
+}
+function saveName(name) {
+  try { localStorage.setItem(NAME_KEY, name); } catch (err) { /* ignore */ }
+}
+
+// ---------- Global leaderboard: score-save widget shared by solo game-over + race-over ----------
+function renderScoreSave(container, score) {
+  container.innerHTML = "";
+  if (score <= 0) return;
+
+  var row = document.createElement('div'); row.className = 'row';
+  var input = document.createElement('input');
+  input.className = 'text-input'; input.maxLength = 16; input.placeholder = 'Your name';
+  input.value = getSavedName();
+  var btn = document.createElement('button'); btn.type = 'button'; btn.textContent = 'Save Score';
+  row.appendChild(input); row.appendChild(btn);
+  var status = document.createElement('div'); status.className = 'status';
+
+  btn.addEventListener('click', function () {
+    var name = input.value.trim() || 'Player';
+    saveName(name);
+    btn.disabled = true;
+    status.textContent = 'Saving…';
+    addScoreToLeaderboard(name, score).then(function (rank) {
+      status.textContent = rank ? ('Made the top 10 — #' + rank + '!') : 'Saved!';
+      btn.disabled = false;
+    }).catch(function (err) {
+      status.textContent = err && err.message ? err.message : 'Could not save score.';
+      btn.disabled = false;
+    });
+  });
+
+  container.appendChild(row);
+  container.appendChild(status);
+}
+
+// ---------- Leaderboard viewer ----------
+var leaderboardUnsub = null;
+document.getElementById('viewLeaderboardBtn').addEventListener('click', function () {
+  showScreen(leaderboardScreen);
+  leaderboardList.innerHTML = '<div class="leaderboard-empty">Loading…</div>';
+  try {
+    if (leaderboardUnsub) leaderboardUnsub();
+    leaderboardUnsub = subscribeToGlobalLeaderboard(renderLeaderboard);
+  } catch (err) {
+    leaderboardList.innerHTML = '<div class="leaderboard-empty">' + (err.message || 'Leaderboard unavailable.') + '</div>';
+  }
+});
+document.getElementById('leaderboardBackBtn').addEventListener('click', function () {
+  if (leaderboardUnsub) { leaderboardUnsub(); leaderboardUnsub = null; }
+  showScreen(startScreen);
+});
+function renderLeaderboard(entries) {
+  leaderboardList.innerHTML = '';
+  if (!entries.length) {
+    leaderboardList.innerHTML = '<div class="leaderboard-empty">No scores yet — be the first!</div>';
+    return;
+  }
+  entries.forEach(function (e, i) {
+    var row = document.createElement('div'); row.className = 'leaderboard-row';
+    var rank = document.createElement('span'); rank.className = 'rank'; rank.textContent = '#' + (i + 1);
+    var name = document.createElement('span'); name.className = 'lb-name'; name.textContent = e.name;
+    var score = document.createElement('span'); score.className = 'lb-score'; score.textContent = e.score;
+    row.appendChild(rank); row.appendChild(name); row.appendChild(score);
+    leaderboardList.appendChild(row);
+  });
+}
+
+// ---------- Race mode: Play Online / lobby / live opponent / race result ----------
+var raceCtrl = {
+  code: null,
+  myClientId: getClientId(),
+  unsub: null,
+  room: null,
+  gameStartedForSeed: null
+};
+
+document.getElementById('playOnlineBtn').addEventListener('click', function () {
+  onlineErr.textContent = '';
+  onlineNameInput.value = getSavedName();
+  showScreen(onlineScreen);
+});
+document.getElementById('onlineBackBtn').addEventListener('click', function () { showScreen(startScreen); });
+
+createRaceBtn.addEventListener('click', function () {
+  var name = onlineNameInput.value.trim() || 'Player';
+  saveName(name);
+  onlineErr.textContent = '';
+  createRoom(name).then(function (code) {
+    raceCtrl.code = code;
+    subscribeRace(code);
+    showScreen(lobbyScreen);
+  }).catch(function (err) {
+    onlineErr.textContent = err && err.message ? err.message : 'Could not create a race.';
+  });
+});
+
+joinRaceBtn.addEventListener('click', function () {
+  var name = onlineNameInput.value.trim() || 'Player';
+  var code = joinCodeInput.value.trim();
+  if (!code) { onlineErr.textContent = 'Enter a race code.'; return; }
+  saveName(name);
+  onlineErr.textContent = '';
+  joinRoom(code, name).then(function (joinedCode) {
+    raceCtrl.code = joinedCode;
+    subscribeRace(joinedCode);
+    showScreen(lobbyScreen);
+  }).catch(function (err) {
+    onlineErr.textContent = err && err.message ? err.message : 'Could not join that race.';
+  });
+});
+
+function subscribeRace(code) {
+  if (raceCtrl.unsub) raceCtrl.unsub();
+  raceCtrl.gameStartedForSeed = null;
+  raceCtrl.unsub = subscribeToRoom(code, onRoomUpdate);
+}
+
+function leaveRace() {
+  if (raceCtrl.unsub) raceCtrl.unsub();
+  raceCtrl.code = null;
+  raceCtrl.unsub = null;
+  raceCtrl.room = null;
+  raceCtrl.gameStartedForSeed = null;
+  if (state) state.race = null;
+  opponentBar.classList.add('hidden');
+  showScreen(startScreen);
+}
+document.getElementById('leaveLobbyBtn').addEventListener('click', leaveRace);
+document.getElementById('raceLeaveBtn').addEventListener('click', leaveRace);
+
+function onRoomUpdate(room) {
+  if (!room) {
+    lobbyErr.textContent = 'The race was closed.';
+    return;
+  }
+  raceCtrl.room = room;
+  if (room.phase === 'lobby') {
+    renderLobby(room);
+  } else if (room.phase === 'racing') {
+    if (raceCtrl.gameStartedForSeed !== room.seed) {
+      raceCtrl.gameStartedForSeed = room.seed;
+      beginRace(room);
+    } else {
+      refreshOpponentUI(room);
+    }
+  }
+}
+
+function renderLobby(room) {
+  lobbyCode.textContent = raceCtrl.code;
+  lobbySeats.innerHTML = '';
+  room.seats.forEach(function (s) {
+    var chip = document.createElement('div');
+    chip.className = 'seat-chip';
+    chip.textContent = s.name;
+    if (s.clientId === room.hostClientId) {
+      var tag = document.createElement('span'); tag.className = 'host-tag'; tag.textContent = 'HOST';
+      chip.appendChild(tag);
+    }
+    lobbySeats.appendChild(chip);
+  });
+  if (room.seats.length < 2) {
+    var openChip = document.createElement('div');
+    openChip.className = 'seat-chip open';
+    openChip.textContent = 'Waiting for opponent…';
+    lobbySeats.appendChild(openChip);
+  }
+
+  var amHost = isRoomHost(room, raceCtrl.myClientId);
+  lobbyHostControls.style.display = amHost ? 'block' : 'none';
+  lobbyGuestNote.style.display = amHost ? 'none' : 'block';
+  if (amHost) {
+    document.querySelectorAll('#lobbyDiffGrid .diff-btn').forEach(function (b) {
+      b.classList.toggle('selected', b.dataset.diff === room.diff);
+    });
+    document.querySelectorAll('#lobbyCritRow .chip-btn').forEach(function (b) {
+      b.classList.toggle('selected', !!room.crit[b.dataset.crit]);
+    });
+    startRaceBtn.disabled = room.seats.length < 2;
+  }
+}
+
+document.getElementById('lobbyCritRow').addEventListener('click', function (e) {
+  var btn = e.target.closest('.chip-btn');
+  if (!btn || !raceCtrl.room || !isRoomHost(raceCtrl.room, raceCtrl.myClientId)) return;
+  var crit = btn.dataset.crit;
+  var current = raceCtrl.room.crit;
+  var selectedCount = Object.keys(current).filter(function (k) { return current[k]; }).length;
+  if (current[crit] && selectedCount === 1) return;
+  var next = Object.assign({}, current);
+  next[crit] = !current[crit];
+  setRoomSetup(raceCtrl.code, raceCtrl.room.diff, next).catch(function (err) {
+    lobbyErr.textContent = err && err.message ? err.message : 'Could not update setup.';
+  });
+});
+document.getElementById('lobbyDiffGrid').addEventListener('click', function (e) {
+  var btn = e.target.closest('.diff-btn');
+  if (!btn || !raceCtrl.room || !isRoomHost(raceCtrl.room, raceCtrl.myClientId)) return;
+  setRoomSetup(raceCtrl.code, btn.dataset.diff, raceCtrl.room.crit).catch(function (err) {
+    lobbyErr.textContent = err && err.message ? err.message : 'Could not update setup.';
+  });
+});
+startRaceBtn.addEventListener('click', function () {
+  if (!raceCtrl.room) return;
+  var diff = raceCtrl.room.diff;
+  startRace(raceCtrl.code, diff, raceCtrl.room.crit, PRESETS[diff].lives).catch(function (err) {
+    lobbyErr.textContent = err && err.message ? err.message : 'Could not start the race.';
+  });
+});
+
+function beginRace(room) {
+  var mySeat = room.seats.filter(function (s) { return s.clientId === raceCtrl.myClientId; })[0];
+  var oppSeat = room.seats.filter(function (s) { return s.clientId !== raceCtrl.myClientId; })[0];
+  startGame(room.diff, room.crit, {
+    code: raceCtrl.code,
+    seed: room.seed,
+    myName: mySeat ? mySeat.name : 'You',
+    oppName: oppSeat ? oppSeat.name : 'Opponent'
+  });
+  refreshOpponentUI(room);
+}
+
+function refreshOpponentUI(room) {
+  var oppSeat = room.seats.filter(function (s) { return s.clientId !== raceCtrl.myClientId; })[0];
+  if (!oppSeat) return;
+  oppNameVal.textContent = oppSeat.name;
+  oppLivesVal.textContent = oppSeat.lives;
+  oppScoreVal.textContent = oppSeat.score;
+
+  if (!raceOverScreen.classList.contains('hidden')) {
+    raceOverOppName.textContent = oppSeat.name;
+    raceOverOppLives.textContent = oppSeat.lives;
+    raceOverOppScore.textContent = oppSeat.score;
+    if (oppSeat.finished) showRaceResult(oppSeat);
+  }
+}
+
+function pushRaceState(force) {
+  if (!state || !state.race) return;
+  var now = performance.now();
+  if (!force && now - state.race.lastPush < 500) return;
+  state.race.lastPush = now;
+  writeMySeatUpdate(state.race.code, { score: state.score, lives: state.lives }).catch(function () { /* best effort */ });
+}
+
+function showRaceOver() {
+  raceOverSummary.textContent = 'Your score: ' + state.score;
+  showScreen(raceOverScreen);
+  renderScoreSave(raceScoreSave, state.score);
+
+  var oppSeat = raceCtrl.room ? raceCtrl.room.seats.filter(function (s) { return s.clientId !== raceCtrl.myClientId; })[0] : null;
+  if (oppSeat) {
+    raceOverOppName.textContent = oppSeat.name;
+    raceOverOppLives.textContent = oppSeat.lives;
+    raceOverOppScore.textContent = oppSeat.score;
+    if (oppSeat.finished) { showRaceResult(oppSeat); return; }
+  }
+  raceOverTitle.textContent = "Nice run!";
+  raceOverStatus.textContent = "Waiting for " + (oppSeat ? oppSeat.name : "your opponent") + " to finish…";
+}
+
+function showRaceResult(oppSeat) {
+  if (state.score > oppSeat.score) raceOverTitle.textContent = "You win! 🏆";
+  else if (state.score < oppSeat.score) raceOverTitle.textContent = "You Soled Out! " + oppSeat.name + " wins.";
+  else raceOverTitle.textContent = "It's a tie!";
+  raceOverStatus.textContent = "Final — you: " + state.score + " · " + oppSeat.name + ": " + oppSeat.score;
+}
+
 // ---------- Game lifecycle ----------
-function startGame(diffKey, crit) {
+function startGame(diffKey, crit, raceOpts) {
   cancelAnimationFrame(rafId);
   chute.querySelectorAll('.shoe').forEach(function (f) { f.remove(); });
 
@@ -131,19 +492,26 @@ function startGame(diffKey, crit) {
     running: true,
     items: [],
     itemSeq: 0,
-    crates: [] // {el, parked: item|null}
+    crates: [], // {el, parked: item|null}
+    rng: raceOpts ? makeRng(raceOpts.seed) : Math.random,
+    race: raceOpts ? { code: raceOpts.code, myName: raceOpts.myName, oppName: raceOpts.oppName, lastPush: 0 } : null
   };
 
   relaxLabel.style.display = state.relax ? 'flex' : 'none';
   heartsEl.style.display = state.relax ? 'none' : 'flex';
+  opponentBar.classList.toggle('hidden', !state.race);
+  if (state.race) {
+    oppNameVal.textContent = state.race.oppName;
+    oppLivesVal.textContent = '-';
+    oppScoreVal.textContent = 0;
+  }
 
   renderHearts();
   renderCriteriaBar();
   renderCrates();
   updateScoreUI();
 
-  startScreen.classList.add('hidden');
-  overScreen.classList.add('hidden');
+  showScreen(null);
   pauseOverlay.classList.add('hidden');
 
   state.lastSpawn = -state.spawnMs;
@@ -154,10 +522,18 @@ function endGame() {
   state.running = false;
   cancelAnimationFrame(rafId);
   var best = Math.max(state.score, getBest());
-  document.getElementById('overSummary').textContent = "Score: " + state.score;
-  document.getElementById('overBest').textContent = "Best: " + best;
   saveBestIfNeeded(state.score);
-  overScreen.classList.remove('hidden');
+
+  if (state.race) {
+    writeMySeatUpdate(state.race.code, { score: state.score, lives: state.lives, finished: true, finishedAt: Date.now() })
+      .catch(function () { /* best effort */ });
+    showRaceOver();
+  } else {
+    document.getElementById('overSummary').textContent = "Score: " + state.score;
+    document.getElementById('overBest').textContent = "Best: " + best;
+    showScreen(overScreen);
+    renderScoreSave(overScoreSave, state.score);
+  }
 }
 
 function togglePause() {
@@ -209,31 +585,22 @@ function renderCrates() {
   }
 }
 
-function updateScoreUI() { scoreVal.textContent = state.score; }
+function updateScoreUI() { scoreVal.textContent = state.score; pushRaceState(); }
 
 // ---------- Shoe generation ----------
 function randomAttrs() {
-  var style = state.pools.style[Math.floor(Math.random() * state.pools.style.length)];
-  var color = state.pools.color[Math.floor(Math.random() * state.pools.color.length)];
-  var size = state.pools.size[Math.floor(Math.random() * state.pools.size.length)];
+  var style = state.pools.style[Math.floor(state.rng() * state.pools.style.length)];
+  var color = state.pools.color[Math.floor(state.rng() * state.pools.color.length)];
+  var size = state.pools.size[Math.floor(state.rng() * state.pools.size.length)];
   return { style: style, color: color, size: size };
 }
 
 function buildShoeIcon(attrs, scaleOverride) {
   var wrap = document.createElement('div');
-  wrap.className = 'shoe-icon style-' + attrs.style;
+  wrap.className = 'shoe-icon';
   wrap.style.setProperty('--shoe-color', attrs.color.hex);
-  if (scaleOverride) wrap.style.transform = 'scale(' + scaleOverride + ')';
-  else wrap.style.transform = 'scale(' + attrs.size.scale + ')';
-
-  var sole = document.createElement('div'); sole.className = 'sole';
-  var upper = document.createElement('div'); upper.className = 'upper';
-  wrap.appendChild(sole); wrap.appendChild(upper);
-
-  if (attrs.style === 'sandal') {
-    var s1 = document.createElement('div'); s1.className = 'strap strap1'; wrap.appendChild(s1);
-    var s2 = document.createElement('div'); s2.className = 'strap strap2'; wrap.appendChild(s2);
-  }
+  wrap.style.transform = 'scale(' + (scaleOverride || attrs.size.scale) + ')';
+  wrap.innerHTML = SHOE_SVG[attrs.style];
 
   var badge = document.createElement('div');
   badge.className = 'size-badge';
@@ -258,7 +625,7 @@ function spawnShoe(now) {
   var attrs = randomAttrs();
   var areaW = gameArea.clientWidth;
   var margin = 30;
-  var x = margin + Math.random() * (areaW - margin * 2 - 48);
+  var x = margin + state.rng() * (areaW - margin * 2 - 48);
 
   var el = document.createElement('div');
   el.className = 'shoe';
@@ -401,6 +768,7 @@ function loseLife() {
   if (state.relax) return;
   state.lives--;
   renderHearts();
+  pushRaceState();
   if (state.lives <= 0) endGame();
 }
 

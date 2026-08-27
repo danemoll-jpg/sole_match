@@ -85,6 +85,19 @@ button { font-family: inherit; cursor: pointer; }
   padding: 3px 9px; border-radius: 12px;
 }
 
+/* ---------- Race: live opponent strip ---------- */
+#opponentBar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 5px 14px;
+  background: var(--felt-dark);
+  color: var(--cream);
+  font-weight: 800; font-size: 11.5px;
+  border-bottom: 2px solid var(--gold-dark);
+  z-index: 19;
+}
+#opponentBar #oppNameVal { opacity: 0.85; }
+.opp-stat { display: inline-flex; align-items: center; gap: 3px; }
+
 /* ---------- Screens ---------- */
 .screen {
   position: absolute; inset: 0;
@@ -174,6 +187,78 @@ h1.title {
 }
 #warnMsg { color: #ffb4a8; font-size: 11px; font-weight: 800; margin-top: 6px; min-height: 14px; }
 
+/* ---------- Play Online / Lobby / Race Over / Leaderboard ---------- */
+.text-input {
+  width: 100%;
+  font-size: 15px; font-weight: 700; font-family: inherit;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 2px solid var(--gold);
+  background: var(--cream);
+  color: var(--ink);
+  margin-bottom: 4px;
+}
+.text-input::placeholder { color: rgba(28, 46, 33, 0.45); }
+.err-msg { color: #ffb4a8; font-size: 11.5px; font-weight: 800; margin-top: 10px; min-height: 14px; }
+
+.room-code { color: var(--gold); font-weight: 800; letter-spacing: 2px; }
+
+.seat-row { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; }
+.seat-chip {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 2px solid var(--gold-dark);
+  background: rgba(255, 255, 255, 0.08);
+  font-weight: 700; font-size: 13px;
+  color: var(--text-light);
+}
+.seat-chip.open { opacity: 0.6; font-style: italic; }
+.seat-chip .host-tag { font-size: 10px; color: var(--gold); margin-left: 6px; }
+
+#lobbyHostControls { text-align: left; }
+#lobbyGuestNote { display: none; }
+
+.opp-stat-row {
+  display: flex; justify-content: center; gap: 14px;
+  font-weight: 800; font-size: 13px;
+  color: var(--cream); margin: 4px 0 12px;
+}
+
+.score-save {
+  display: flex; flex-direction: column; gap: 6px;
+  margin: 12px 0;
+}
+.score-save .row { display: flex; gap: 6px; }
+.score-save .text-input { margin-bottom: 0; }
+.score-save button {
+  font-size: 13px; font-weight: 800;
+  padding: 0 14px;
+  border-radius: 10px; border: none;
+  background: var(--gold); color: var(--felt-dark);
+  cursor: pointer; white-space: nowrap;
+}
+.score-save .status { font-size: 11.5px; font-weight: 700; color: var(--gold); min-height: 14px; }
+
+.leaderboard-list {
+  display: flex; flex-direction: column; gap: 5px;
+  margin: 14px 0;
+  max-height: 340px; overflow-y: auto;
+  text-align: left;
+}
+.leaderboard-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  font-weight: 700; font-size: 13px;
+  color: var(--text-light);
+}
+.leaderboard-row .rank { color: var(--gold); font-weight: 800; width: 20px; flex-shrink: 0; }
+.leaderboard-row .lb-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.leaderboard-row .lb-score { color: var(--gold); font-weight: 800; }
+.leaderboard-empty { font-size: 12.5px; opacity: 0.8; margin: 14px 0; }
+
 /* ---------- Game area ---------- */
 #gameArea { position: relative; flex: 1; overflow: hidden; }
 #chute {
@@ -194,8 +279,19 @@ h1.title {
 .shoe.dragging { cursor: grabbing; z-index: 60; filter: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.45)); }
 
 .shoe-icon { position: relative; width: 100%; height: 100%; }
-.shoe-icon .sole { position: absolute; left: 6%; right: 2%; bottom: 6%; height: 13%; background: var(--sole); border-radius: 0 0 40% 8%; }
-.shoe-icon .upper { position: absolute; background: var(--shoe-color, #999); }
+.shoe-icon svg { width: 100%; height: 100%; display: block; overflow: visible; }
+/* Every style paints its "shoe-upper" part(s) with --shoe-color — that's the part the color
+   criterion is actually judging, same contract the old CSS-box version used, just via SVG
+   fill instead of a background-color div. shoe-sole/shoe-cuff/shoe-heel-block/shoe-strap use
+   --sole (a fixed dark tone) so they read as shoe "hardware" regardless of chosen color. */
+.shoe-icon .shoe-sole { fill: var(--sole); }
+.shoe-icon .shoe-upper { fill: var(--shoe-color, #999); }
+.shoe-icon .shoe-lace { stroke: var(--felt-dark); stroke-width: 2.5; stroke-linecap: round; opacity: 0.55; }
+.shoe-icon .shoe-tread { fill: var(--felt-dark); opacity: 0.3; }
+.shoe-icon .shoe-cuff { fill: var(--sole); opacity: 0.85; }
+.shoe-icon .shoe-strap { fill: none; stroke: var(--sole); stroke-width: 7; stroke-linecap: round; }
+.shoe-icon .shoe-buckle { fill: var(--gold); }
+.shoe-icon .shoe-heel-block { fill: var(--sole); }
 .shoe-icon .size-badge {
   position: absolute; top: -4px; right: -4px;
   width: 15px; height: 15px; border-radius: 50%;
@@ -203,15 +299,8 @@ h1.title {
   font-size: 8px; font-weight: 800;
   display: flex; align-items: center; justify-content: center;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  z-index: 1;
 }
-
-.style-sneaker .upper { left: 6%; right: 10%; top: 32%; bottom: 17%; border-radius: 55% 45% 30% 10%; }
-.style-boot .upper { left: 10%; right: 14%; top: 6%; bottom: 17%; border-radius: 25% 25% 8% 8%; }
-.style-sandal .upper { left: 6%; right: 6%; top: 54%; bottom: 17%; border-radius: 40% 40% 15% 15%; opacity: 0.92; }
-.style-sandal .strap { position: absolute; left: 8%; right: 8%; height: 14%; background: var(--sole); opacity: 0.75; border-radius: 4px; }
-.style-sandal .strap1 { top: 36%; transform: rotate(-8deg); }
-.style-sandal .strap2 { top: 52%; transform: rotate(6deg); }
-.style-heel .upper { left: 16%; right: 8%; top: 30%; bottom: 17%; clip-path: polygon(0% 100%, 100% 100%, 82% 15%, 20% 0%); }
 
 /* ---------- Shoe boxes ---------- */
 #crateRow {

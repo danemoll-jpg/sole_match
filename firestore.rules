@@ -1,0 +1,23 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Race rooms — a room code IS the access control (anyone who has the code, shared out of
+    // band, can read/write it). Basic shape validation only. Same pattern, and same accepted
+    // tradeoff, as Golf's firestore.rules: without Firebase Auth + Cloud Functions doing the
+    // actual writes server-side, a determined opponent could write a fake score straight
+    // through the Firestore SDK instead of playing. Fine for a casual race against a friend.
+    match /rooms/{roomCode} {
+      allow read: if true;
+      allow write: if request.resource.data.seats is list
+                   && request.resource.data.seats.size() <= 2;
+    }
+
+    // Global top-10 leaderboard — same shared-document pattern as Golf's / Par Five's.
+    match /leaderboard/{doc} {
+      allow read: if true;
+      allow write: if request.resource.data.entries is list
+                   && request.resource.data.entries.size() <= 10;
+    }
+  }
+}
